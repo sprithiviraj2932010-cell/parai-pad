@@ -1,0 +1,6 @@
+{
+  "appId": "com.parai.pad",
+  "appName": "Parai Pad",
+  "webDir": "www",
+  "bundledWebRuntime": false
+}
