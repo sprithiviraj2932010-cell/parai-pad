@@ -1,64 +1,109 @@
 (()=>{
 const names=['THA','THAM','THAK','THEEM','THAA','THOM','SHARP','DEEP'];
 const tones=[[175,65,.20,'triangle'],[115,48,.34,'sine'],[250,90,.075,'square'],[310,130,.42,'sine'],[135,55,.25,'triangle'],[78,34,.48,'sine'],[390,120,.06,'square'],[58,25,.55,'sine']];
-let ctx,master,delay,feedback,wet,volume=.8,mode='mix',selected=0,recording=false,events=[],start=0,timers=[],metroTimer=null,metroOn=false;
+let volume=.8,mode='mix',selected=0,recording=false,events=[],start=0,timers=[],metroTimer=null,metroOn=false;
 const $=id=>document.getElementById(id);
 const samples=Array(8).fill(null);
-async function audio(){
- try{
-  if(!ctx){
-   const AC=window.AudioContext||window.webkitAudioContext;
-   if(!AC)throw new Error('This Android WebView does not support Web Audio.');
-   ctx=new AC();
-   master=ctx.createGain();master.gain.value=volume;
-   delay=ctx.createDelay(1);delay.delayTime.value=.22;
-   feedback=ctx.createGain();feedback.gain.value=.18;
-   wet=ctx.createGain();wet.gain.value=0;
-   delay.connect(feedback);feedback.connect(delay);delay.connect(wet);wet.connect(master);master.connect(ctx.destination);
-   ctx.onstatechange=()=>{const s=$('audioStatus');if(s)s.textContent='Sound engine: '+ctx.state.toUpperCase()};
-  }
-  if(ctx.state!=='running')await ctx.resume();
-  if(ctx.state!=='running')throw new Error('Audio engine did not start.');
-  $('audioStatus').textContent='Sound engine: ON';
-  return true;
- }catch(err){
-  const s=$('audioStatus');if(s)s.textContent='Sound engine could not start. Close and reopen the app, then tap a pad.';
-  return false;
+function makeWav(freq,end,duration,shape){
+ const rate=22050,count=Math.floor(rate*duration),buffer=new ArrayBuffer(44+count*2),v=new DataView(buffer);
+ const put=(p,s)=>{for(let i=0;i<s.length;i++)v.setUint8(p+i,s.charCodeAt(i))};
+ put(0,'RIFF');v.setUint32(4,36+count*2,true);put(8,'WAVE');put(12,'fmt ');v.setUint32(16,16,true);
+ v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);put(36,'data');v.setUint32(40,count*2,true);
+ let phase=0;
+ for(let i=0;i<count;i++){
+  const t=i/rate,frac=i/Math.max(1,count-1),f=freq*Math.pow(end/freq,frac);
+  phase+=2*Math.PI*f/rate;
+  let wave=Math.sin(phase);
+  if(shape==='square')wave=wave>=0?1:-1;
+  if(shape==='triangle')wave=2/Math.PI*Math.asin(Math.sin(phase));
+  const env=Math.min(1,t/.008)*Math.exp(-t/(duration*.24));
+  const noise=(Math.sin(i*12.9898)*43758.5453%1)*Math.exp(-t/.035)*.10;
+  const value=Math.max(-1,Math.min(1,(wave*.78+noise)*env*.82));
+  v.setInt16(44+i*2,Math.round(value*32767),true);
  }
+ const bytes=new Uint8Array(buffer);let binary='';
+ for(let i=0;i<bytes.length;i++)binary+=String.fromCharCode(bytes[i]);
+ return 'data:audio/wav;base64,'+btoa(binary);
 }
-function synth(i){
- const [f,end,d,type]=tones[i],t=ctx.currentTime,o=ctx.createOscillator(),g=ctx.createGain();
- o.type=type;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(end,t+d);
- g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.75,t+.006);g.gain.exponentialRampToValueAtTime(.0001,t+d);
- o.connect(g);g.connect(master);o.start(t);o.stop(t+d+.03);
- const n=ctx.createBufferSource(),ng=ctx.createGain(),filter=ctx.createBiquadFilter(),len=Math.floor(ctx.sampleRate*.08),buf=ctx.createBuffer(1,len,ctx.sampleRate),a=buf.getChannelData(0);
- for(let k=0;k<len;k++)a[k]=(Math.random()*2-1)*(1-k/len);
- n.buffer=buf;filter.type='lowpass';filter.frequency.value=i===2||i===6?5000:2100;ng.gain.setValueAtTime(.15,t);ng.gain.exponentialRampToValueAtTime(.0001,t+.08);n.connect(filter);filter.connect(ng);ng.connect(master);n.start(t);
+const synthSources=tones.map(t=>makeWav(...t));
+const tickSource=makeWav(1050,900,.045,'sine');
+function status(message){const s=$('audioStatus');if(s)s.textContent=message}
+function update(){
+ $('count').textContent=events.length+' strokes · Event recording only, not audio export.';
+ $('play').disabled=!events.length||recording;
 }
-async function play(i,replay=false){
- if(!await audio())return;
+function play(i,replay=false){
  if(!replay&&recording)events.push({pad:i,time:performance.now()-start});
- if(mode!=='synth'&&samples[i]){const s=ctx.createBufferSource();s.buffer=samples[i].buffer;s.connect(master);s.start()}
- if(mode!=='samples')synth(i);
- const b=document.querySelector('[data-pad="'+i+'"]');b.classList.add('active');setTimeout(()=>b.classList.remove('active'),110);update();
+ const item=mode!=='synth'&&samples[i]?samples[i].src:null;
+ const src=item||(mode==='samples'?null:synthSources[i]);
+ if(!src){status('No recording loaded for '+names[i]+'. Choose SYNTH ONLY or load a recording.');update();return}
+ const a=new Audio(src);a.preload='auto';a.volume=volume;a.playsInline=true;
+ const result=a.play();
+ if(result&&typeof result.then==='function'){
+  result.then(()=>status('Sound engine: PLAYING')).catch(()=>status('Playback blocked by Android. Check media volume and app sound permissions.'));
+ }else status('Sound engine: PLAYING');
+ a.addEventListener('ended',()=>{a.src=''});
+ const b=document.querySelector('[data-pad="'+i+'"]');
+ b.classList.add('active');setTimeout(()=>b.classList.remove('active'),110);
+ update();
 }
-document.querySelectorAll('.pad').forEach(b=>{const i=+b.dataset.pad;b.addEventListener('click',()=>{play(i);selected=i;renderSamples()});b.addEventListener('contextmenu',e=>e.preventDefault())});
+document.querySelectorAll('.pad').forEach(b=>{
+ const i=+b.dataset.pad;
+ b.addEventListener('click',()=>{play(i);selected=i;renderSamples()});
+ b.addEventListener('contextmenu',e=>e.preventDefault());
+});
 $('bpm').oninput=e=>$('bpmValue').textContent=e.target.value;
-$('volume').oninput=e=>{volume=+e.target.value/100;$('volValue').textContent=e.target.value+'%';if(master)master.gain.setTargetAtTime(volume,ctx.currentTime,.02)};
-$('effect').onchange=async e=>{if(!await audio())return;const v={dry:[0,.18],room:[.12,.18],hall:[.36,.22],echo:[.55,.38]}[e.target.value];wet.gain.setTargetAtTime(v[0],ctx.currentTime,.05);feedback.gain.setTargetAtTime(v[1],ctx.currentTime,.05);delay.delayTime.setTargetAtTime(e.target.value==='echo'?.38:.22,ctx.currentTime,.05)};
-document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{mode=b.dataset.mode;document.querySelectorAll('[data-mode]').forEach(x=>x.classList.toggle('active',x===b))});
-function renderSamples(){$('samples').replaceChildren();samples.forEach((s,i)=>{const row=document.createElement('div');row.className='sample';const span=document.createElement('span');span.textContent=names[i]+' · '+(s?s.name:'No sample');const btn=document.createElement('button');btn.textContent=s?'REMOVE':'SELECT';btn.onclick=()=>{selected=i;if(s){samples[i]=null;saveSample(i,null);renderSamples()}else $('upload').click()};row.append(span,btn);$('samples').append(row)})}
+$('volume').oninput=e=>{volume=+e.target.value/100;$('volValue').textContent=e.target.value+'%'};
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{
+ mode=b.dataset.mode;document.querySelectorAll('[data-mode]').forEach(x=>x.classList.toggle('active',x===b));
+ status(mode==='samples'?'Samples only: load recordings for each pad.':'Sound engine: ready — tap a pad.');
+});
+$('effect').onchange=e=>{if(e.target.value!=='dry')status('Room effects are temporarily unavailable in compatibility playback mode.')};
 function db(){return new Promise((res,rej)=>{const q=indexedDB.open('ParaiPadSamples',1);q.onupgradeneeded=()=>q.result.createObjectStore('samples');q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})}
-async function saveSample(i,file){try{const d=await db();d.transaction('samples','readwrite').objectStore('samples')[file?'put':'delete'](file||i,file?i:undefined)}catch(e){}}
-$('upload').onchange=async e=>{const f=e.target.files[0];if(!f)return;if(!await audio())return;try{samples[selected]={buffer:await ctx.decodeAudioData(await f.arrayBuffer()),name:f.name};await saveSample(selected,f);renderSamples()}catch(err){alert('Could not decode this audio. Try WAV, MP3 or M4A.')}e.target.value=''};
-async function restore(){try{const d=await db(),tx=d.transaction('samples','readonly'),keys=await new Promise((res,rej)=>{const q=tx.objectStore('samples').getAllKeys();q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)});for(const i of keys){const f=await new Promise(res=>{const q=d.transaction('samples','readonly').objectStore('samples').get(i);q.onsuccess=()=>res(q.result)});if(f){if(!await audio())continue;samples[+i]={buffer:await ctx.decodeAudioData(await f.arrayBuffer()),name:f.name}}renderSamples()}catch(e){}}
-function update(){$('count').textContent=events.length+' strokes · Event recording only, not audio export.';$('play').disabled=!events.length||recording}
-$('record').onclick=()=>{if(!recording){events=[];start=performance.now();recording=true;$('record').textContent='■ STOP';$('status').textContent='RECORDING'}else{recording=false;$('record').textContent='● RECORD';$('status').textContent='NOT RECORDING'}update()};
-$('play').onclick=()=>{timers.forEach(clearTimeout);events.forEach(ev=>timers.push(setTimeout(()=>play(ev.pad,true),ev.time)));setTimeout(update,events.at(-1).time+300)};
-$('clear').onclick=()=>{recording=false;events=[];timers.forEach(clearTimeout);$('record').textContent='● RECORD';$('status').textContent='NOT RECORDING';update()};
-async function tick(){if(!await audio())return;const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=1000;g.gain.value=.07;o.connect(g);g.connect(master);o.start();o.stop(ctx.currentTime+.025)}
+async function saveSample(i,item){
+ try{const d=await db(),tx=d.transaction('samples','readwrite'),store=tx.objectStore('samples');if(item)store.put(item,i);else store.delete(i);await new Promise((res,rej)=>{tx.oncomplete=res;tx.onerror=()=>rej(tx.error)})}catch(e){}
+}
+function renderSamples(){
+ $('samples').replaceChildren();
+ samples.forEach((s,i)=>{
+  const row=document.createElement('div');row.className='sample';
+  const span=document.createElement('span');span.textContent=names[i]+' · '+(s?s.name:'No sample');
+  const btn=document.createElement('button');btn.textContent=s?'REMOVE':'SELECT';
+  btn.onclick=()=>{selected=i;if(s){samples[i]=null;saveSample(i,null);renderSamples()}else $('upload').click()};
+  row.append(span,btn);$('samples').append(row);
+ });
+}
+$('upload').onchange=e=>{
+ const file=e.target.files[0];if(!file)return;
+ const reader=new FileReader();
+ reader.onload=async()=>{samples[selected]={src:reader.result,name:file.name};await saveSample(selected,samples[selected]);renderSamples();status('Recording loaded for '+names[selected]+'.')};
+ reader.onerror=()=>status('Could not read that audio file. Try WAV or MP3.');
+ reader.readAsDataURL(file);e.target.value='';
+};
+async function restore(){
+ try{
+  const d=await db(),store=d.transaction('samples','readonly').objectStore('samples');
+  const keys=await new Promise((res,rej)=>{const q=store.getAllKeys();q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)});
+  for(const i of keys){samples[+i]=await new Promise(res=>{const q=d.transaction('samples','readonly').objectStore('samples').get(i);q.onsuccess=()=>res(q.result)})}
+  renderSamples();
+ }catch(e){}
+}
+$('record').onclick=()=>{
+ if(!recording){events=[];start=performance.now();recording=true;$('record').textContent='■ STOP';$('status').textContent='RECORDING'}
+ else{recording=false;$('record').textContent='● RECORD';$('status').textContent='NOT RECORDING'}
+ update();
+};
+$('play').onclick=()=>{
+ timers.forEach(clearTimeout);
+ events.forEach(ev=>timers.push(setTimeout(()=>play(ev.pad,true),ev.time)));
+ if(events.length)timers.push(setTimeout(update,events[events.length-1].time+300));
+};
+$('clear').onclick=()=>{
+ recording=false;events=[];timers.forEach(clearTimeout);$('record').textContent='● RECORD';$('status').textContent='NOT RECORDING';update();
+};
+function tick(){const a=new Audio(tickSource);a.volume=volume;a.play().catch(()=>status('Metronome playback was blocked. Tap a pad first.'))}
 function setMetro(){clearInterval(metroTimer);if(metroOn){tick();metroTimer=setInterval(tick,60000/+ $('bpm').value)}}
 $('metro').onclick=()=>{metroOn=!metroOn;$('metro').textContent='METRONOME '+(metroOn?'ON':'OFF');setMetro()};
 $('bpm').onchange=()=>{if(metroOn)setMetro()};
-renderSamples();restore();update();
+renderSamples();restore();update();status('Sound engine: ready — tap a pad.');
 })();
