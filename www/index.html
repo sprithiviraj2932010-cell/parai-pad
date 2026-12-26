@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#11100e">
+<title>PARAI PAD</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main class="app">
+<header><div class="mark">ப</div><div><h1>PARAI <em>PAD</em></h1><small>தமிழ் தாளம் · Tamil rhythm</small></div><span class="ready">● READY</span></header>
+<section class="hero"><div><small class="eyebrow">PERCUSSION INSTRUMENT</small><h2>Feel the <em>Parai.</em></h2><p>Tap a pad. Build your rhythm.</p></div><div class="disc">பறை</div></section>
+<section class="panel">
+<div class="heading"><div><small class="eyebrow">TEMPO</small><h3><span id="bpmValue">100</span> <small>BPM</small></h3></div><button id="metro">METRONOME OFF</button></div>
+<input id="bpm" type="range" min="50" max="180" value="100">
+</section>
+<section class="pads">
+<div class="heading"><div><small class="eyebrow">YOUR INSTRUMENT</small><h3>Play the pads</h3></div><small>TAP TO PLAY</small></div>
+<div class="grid">
+<button class="pad" data-pad="0"><i>01</i><b>THA</b><small>OPEN · HIGH</small></button>
+<button class="pad green" data-pad="1"><i>02</i><b>THAM</b><small>RESONANT</small></button>
+<button class="pad red" data-pad="2"><i>03</i><b>THAK</b><small>SHARP</small></button>
+<button class="pad" data-pad="3"><i>04</i><b>THEEM</b><small>RINGING</small></button>
+<button class="pad green" data-pad="4"><i>05</i><b>THAA</b><small>OPEN · LOW</small></button>
+<button class="pad" data-pad="5"><i>06</i><b>THOM</b><small>DEEP</small></button>
+<button class="pad red" data-pad="6"><i>07</i><b>SHARP</b><small>ACCENT</small></button>
+<button class="pad green" data-pad="7"><i>08</i><b>DEEP</b><small>LOW ACCENT</small></button>
+</div>
+<p class="note">These are provisional pad labels, not universal stroke names across all Parai traditions.</p>
+</section>
+<section class="panel">
+<small class="eyebrow">SOUND SOURCE</small><h3>Choose your sound</h3>
+<div class="modes"><button class="active" data-mode="mix">SYNTH + SAMPLES</button><button data-mode="samples">SAMPLES ONLY</button><button data-mode="synth">SYNTH ONLY</button></div>
+<p class="note">Built-in electronic sounds are approximations. Load recordings of real Parai strokes for authentic sound.</p>
+<div id="samples"></div>
+<label class="upload" for="upload">＋ LOAD AUDIO FOR SELECTED PAD</label><input id="upload" type="file" accept="audio/*" hidden>
+<p class="note">Tap a pad to select it, then load its recording. Samples are stored locally when supported.</p>
+</section>
+<section class="panel">
+<div class="heading"><div><small class="eyebrow">PERFORMANCE</small><h3>Master volume</h3></div><b id="volValue">80%</b></div>
+<input id="volume" type="range" min="0" max="100" value="80">
+<div class="heading effects"><h3>Room effect</h3><select id="effect"><option value="dry">Dry</option><option value="room">Small room</option><option value="hall">Large hall</option><option value="echo">Echo</option></select></div>
+</section>
+<section class="panel">
+<div class="heading"><div><small class="eyebrow">RHYTHM BUILDER</small><h3>Record a pattern</h3></div><small id="status">NOT RECORDING</small></div>
+<div class="actions"><button id="record" class="gold">● RECORD</button><button id="play" disabled>▶ PLAY</button><button id="clear">CLEAR</button></div>
+<p class="note" id="count">0 strokes · Event recording, not audio export.</p>
+</section>
+<footer>வாழ்க தமிழ் இசை · Made for Parai rhythm</footer>
+</main>
+<script src="app.js"></script>
+</body></html>
