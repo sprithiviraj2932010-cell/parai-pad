@@ -202,7 +202,7 @@ async function uploadPerformance(bankId,file){
  try{
   const mime=file.type||(extension==='wav'||extension==='wave'?'audio/wav':'application/octet-stream');
   const blob=file.slice(0,file.size,mime);
-  await storePut('performances',{id:bankId,blob,name:file.name,size:file.size,type:mime},key(bankId,'performance'));
+  await storePut('performances',{id:bankId,blob,name:file.name,size:file.size,type:mime});
   performances[bankId]={blob,name:file.name,size:file.size,type:mime};candidates[bankId]=[];
   renderBanks();status('Audio uploaded to '+bankName(bankId)+'. Tap BUILD PADS to analyse it.');
  }catch(e){status('Upload failed: '+(e&&e.message?e.message:'phone storage error'))}
