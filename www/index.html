@@ -1,13 +1,33 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><meta name="theme-color" content="#11100e"><title>PARAI PAD 2.1</title><link rel="stylesheet" href="styles.css"></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><meta name="theme-color" content="#11100e"><title>PARAI PAD 2.2</title><link rel="stylesheet" href="styles.css"></head>
 <body><main class="app">
 <header><div class="mark">ப</div><div><h1>PARAI <em>PAD</em></h1><small>தமிழ் தாளம் · Sample Studio</small></div><span class="ready" id="audioState" role="status">● STARTING AUDIO</span></header>
+<div id="mainScreen">
 <section class="topbar"><div><small class="eyebrow">SAMPLE BANK</small><select id="bankSelect" aria-label="Choose sample bank"></select></div><div class="bank-tools"><button id="addBank" class="gold">＋ BANK</button><button id="renameBank">RENAME</button><button id="clearBank" class="danger">CLEAR</button></div></section>
 <section class="sourcebar"><div class="sourceinfo"><small class="eyebrow">SOURCE PERFORMANCE</small><b id="sourceName">No performance loaded</b></div><label class="upload">＋ UPLOAD AUDIO<input id="uploadInput" type="file" accept=".wav,.wave,audio/wav,audio/x-wav,audio/*" hidden></label><button id="analyseBtn" class="gold" disabled>BUILD PADS</button></section>
+<section class="studio-card"><small class="eyebrow">YOUR INSTRUMENT</small><h2>PARAI KEYBOARD</h2><p>Open the dedicated playing screen with the two-octave keyboard, bass kick, recording and sound controls.</p><button id="openKeyboard" class="gold keyboard-launch">OPEN KEYBOARD　↗</button></section>
+<section class="panel"><div class="sectionhead"><div><small class="eyebrow">SAMPLE LIBRARY</small><h2>8 PARAI SOUNDS · MULTIPLE BANKS</h2></div></div><p class="note">Upload a source performance and use BUILD PADS to extract eight distinct Parai hits. Your saved samples stay on this device.</p></section>
+<footer>வாழ்க தமிழ் இசை · PARAI PAD</footer>
+</div>
+<div id="keyboardScreen" class="keyboard-screen" hidden>
+<div class="keyboard-nav"><button id="backToStudio">← STUDIO</button><div><small class="eyebrow">LIVE PLAYING MODE</small><h2>PARAI KEYBOARD</h2></div><span class="ready" id="keyboardReady">● 25 KEYS</span></div>
+<section class="kick-panel">
+<div class="sectionhead"><div><small class="eyebrow">BUILT-IN BASS KICK</small><h2>KICK <span id="kickSelected">DEEP SUB</span></h2></div><small class="hint">Tap to play</small></div>
+<button id="kickPad" class="kick-pad" type="button" aria-label="Play selected bass kick"><span class="kick-mark">KICK</span><small>DEEP BASS · ONE HIT</small></button>
+<div class="kick-options" aria-label="Choose a built-in kick sound">
+<button type="button" data-kick="0" class="active"><b>01</b><span>DEEP SUB</span></button>
+<button type="button" data-kick="1"><b>02</b><span>PUNCH</span></button>
+<button type="button" data-kick="2"><b>03</b><span>CLASSIC</span></button>
+<button type="button" data-kick="3"><b>04</b><span>HARD HIT</span></button>
+<button type="button" data-kick="4"><b>05</b><span>BOOM</span></button>
+</div>
+<p class="note">Choose any style to hear a preview. The large KICK pad plays the selected sound. All five are built in—no upload needed.</p>
+</section>
+<section class="pads-panel keyboard-panel"><div class="sectionhead"><div><small class="eyebrow">TWO-OCTAVE PLAYING AREA</small><h2>PARAI KEYS</h2></div><span class="hint">25 playable keys</span></div><div class="keyboard-scroll"><div id="padGrid" class="pad-grid piano-keyboard"></div></div><p id="bankStatus" class="status-line" aria-live="polite">Preparing your sample library…</p><p class="note">Each key triggers one sound. Use LOAD beneath white keys to replace the corresponding sample.</p></section>
 <section class="modebar"><small class="eyebrow">PLAYBACK MODE</small><div class="mode-controls"><button type="button" data-mode="mix" class="active">SAMPLES + BACKUP</button><button type="button" data-mode="samples">SAMPLES ONLY</button><button type="button" data-mode="synth">SYNTH ONLY</button></div><p class="note">Synth is an electronic guide tone, not an authentic Parai recording.</p></section>
-<section class="pads-panel"><div class="sectionhead"><div><small class="eyebrow">PARAI KEYBOARD</small><h2>PARAI KEYBOARD</h2></div><span class="hint">Play the keys</span></div><div class="keyboard-scroll"><div id="padGrid" class="pad-grid piano-keyboard"></div></div><p id="bankStatus" class="status-line" aria-live="polite">Preparing your sample library…</p><p class="note">Play a key to trigger its Parai sample. Use LOAD SAMPLE beneath each white key to assign its isolated hit.</p></section>
+<section class="panel"><div class="sectionhead"><div><small class="eyebrow">LIVE PERFORMANCE</small><h2>RECORD PATTERN</h2></div><small id="recordState">READY</small></div><div class="actions"><button id="recordPattern" class="gold">● RECORD</button><button id="playPattern" disabled>▶ PLAY</button><button id="clearPattern">CLEAR</button></div><p class="note" id="eventCount">0 pad events recorded</p></section>
 <section class="panel"><div class="sectionhead"><div><small class="eyebrow">SOUND SHAPING</small><h2>EFFECTS</h2></div></div><div class="effect-row"><label for="reverb">REVERB <b id="reverbValue">0%</b></label><input id="reverb" type="range" min="0" max="100" value="0"></div><div class="effect-row"><label for="delay">ECHO <b id="delayValue">0%</b></label><input id="delay" type="range" min="0" max="100" value="0"></div></section>
 <section class="panel"><div class="sectionhead"><div><small class="eyebrow">TEMPO</small><h2><span id="bpmValue">100</span> BPM</h2></div><button id="metro">METRONOME OFF</button></div><input id="bpm" type="range" min="50" max="180" value="100"></section>
 <section class="panel"><div class="sectionhead"><div><small class="eyebrow">MASTER</small><h2>VOLUME <span id="volValue">80%</span></h2></div></div><input id="volume" type="range" min="0" max="100" value="80"></section>
-<section class="panel"><div class="sectionhead"><div><small class="eyebrow">LIVE PERFORMANCE</small><h2>RECORD PATTERN</h2></div><small id="recordState">READY</small></div><div class="actions"><button id="recordPattern" class="gold">● RECORD</button><button id="playPattern" disabled>▶ PLAY</button><button id="clearPattern">CLEAR</button></div><p class="note" id="eventCount">0 pad events recorded</p></section>
+</div>
 <footer>வாழ்க தமிழ் இசை · PARAI PAD</footer></main><script src="app.js"></script></body></html>
