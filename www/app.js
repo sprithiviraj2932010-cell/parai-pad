@@ -82,7 +82,7 @@ function createKickBuffer(spec){
   const raw=Math.tanh((body*.68+sub*.48+overtone+noise)*spec.drive)*envelope*attack;
   data[i]=raw;peak=Math.max(peak,Math.abs(raw));
  }
- const normalise=peak>0?.94/peak:1;
+ const normalise=peak > 0 ? 0.94 / peak : 1;
  for(let i=0;i<length;i++)data[i]*=normalise;
  return buffer;
 }
