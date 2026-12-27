@@ -5,7 +5,7 @@ const TONES=[[175,65,.20,'triangle'],[115,48,.34,'sine'],[250,90,.075,'square'],
 const $=id=>document.getElementById(id);
 let audioCtx=null, audioReady=null, volume=.8, mode='mix', reverbAmount=0, delayAmount=0, banks=[], candidates={}, samples={}, performances={}, events=[], recording=false, recordStart=0, timers=[], metroTimer=null, metroOn=false, selectedBank='bank-1', selectedPad=0, reverbBuffer=null;
 const key=(bankId,pad)=>bankId+':'+pad;
-function status(msg){$('bankStatus').textContent=msg}
+function status(msg){const el=$('bankStatus');if(el)el.textContent=msg}
 function db(){
  return new Promise((resolve,reject)=>{
   const req=indexedDB.open('ParaiPadSamples',2);
@@ -79,13 +79,12 @@ function unlock(){
 document.addEventListener('pointerdown',unlock,{capture:true,passive:true});
 function playBuffer(buffer,gainValue){
  if(!audioCtx||!buffer)return;
- const src=audioCtx.createBufferSource(),gain=audioCtx.createGain();
- src.buffer=buffer;src.connect(gain);gain.gain.setValueAtTime(gainValue,audioCtx.currentTime);
- const dry=audioCtx.createGain();dry.gain.value=1;gain.connect(dry);dry.connect(audioCtx.destination);
- if(reverbAmount>0&&reverbBuffer){const conv=audioCtx.createConvolver(),wet=audioCtx.createGain();conv.buffer=reverbBuffer;wet.gain.value=reverbAmount*.55;gain.connect(conv);conv.connect(wet);wet.connect(audioCtx.destination)}
- if(delayAmount>0){const delay=audioCtx.createDelay(1),fb=audioCtx.createGain(),wet=audioCtx.createGain();delay.delayTime.value=.19;fb.gain.value=.22;wet.gain.value=delayAmount*.42;gain.connect(delay);delay.connect(fb);fb.connect(delay);delay.connect(wet);wet.connect(audioCtx.destination)}
- src.start();
- src.onended=()=>{src.disconnect();gain.disconnect()};
+ const src=audioCtx.createBufferSource(),gain=audioCtx.createGain(),nodes=[src,gain];
+ src.buffer=buffer;src.connect(gain);gain.gain.setValueAtTime(Math.max(0,Math.min(1,gainValue)),audioCtx.currentTime);
+ const dry=audioCtx.createGain();nodes.push(dry);dry.gain.value=1;gain.connect(dry);dry.connect(audioCtx.destination);
+ if(reverbAmount>0&&reverbBuffer){const conv=audioCtx.createConvolver(),wet=audioCtx.createGain();nodes.push(conv,wet);conv.buffer=reverbBuffer;wet.gain.value=reverbAmount*.45;gain.connect(conv);conv.connect(wet);wet.connect(audioCtx.destination)}
+ if(delayAmount>0){const delay=audioCtx.createDelay(1),fb=audioCtx.createGain(),wet=audioCtx.createGain();nodes.push(delay,fb,wet);delay.delayTime.value=.19;fb.gain.value=.18;wet.gain.value=delayAmount*.35;gain.connect(delay);delay.connect(fb);fb.connect(delay);delay.connect(wet);wet.connect(audioCtx.destination)}
+ src.onended=()=>{nodes.forEach(n=>{try{n.disconnect()}catch(e){}})};src.start();
 }
 function readWavText(view,offset){return String.fromCharCode(view.getUint8(offset),view.getUint8(offset+1),view.getUint8(offset+2),view.getUint8(offset+3))}
 function decodePcmWav(arrayBuffer){
@@ -145,8 +144,8 @@ function wavFromSegment(buffer,startSec,endSec){
  put(0,'RIFF');v.setUint32(4,36+n*2,true);put(8,'WAVE');put(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);put(36,'data');v.setUint32(40,n*2,true);
  const channels=[];for(let c=0;c<buffer.numberOfChannels;c++)channels.push(buffer.getChannelData(c));
  let peak=0;for(let i=0;i<n;i++){let x=0;for(let c=0;c<channels.length;c++)x+=channels[c][start+i]/channels.length;peak=Math.max(peak,Math.abs(x))}
- const scale=peak>.98?.98/peak:1;
- for(let i=0;i<n;i++){let x=0;for(let c=0;c<channels.length;c++)x+=channels[c][start+i]/channels.length;x=Math.max(-1,Math.min(1,x*scale));v.setInt16(44+i*2,Math.round(x*32767),true)}
+ const scale=peak>0?Math.min(4,.96/peak):1,fadeIn=Math.max(1,Math.floor(rate*.006)),fadeOut=Math.max(1,Math.floor(rate*.022));
+ for(let i=0;i<n;i++){let x=0;for(let c=0;c<channels.length;c++)x+=channels[c][start+i]/channels.length;const fi=Math.min(1,i/fadeIn),fo=Math.min(1,(n-1-i)/fadeOut);x=Math.max(-1,Math.min(1,x*scale*fi*fo));v.setInt16(44+i*2,Math.round(x*32767),true)}
  return new Blob([out],{type:'audio/wav'});
 }
 function detectHits(buffer){
@@ -154,7 +153,8 @@ function detectHits(buffer){
  for(let c=0;c<buffer.numberOfChannels;c++)chs.push(buffer.getChannelData(c));
  let peak=0;
  for(let f=0;f<len;f++){const a=f*hop,b=Math.min(buffer.length,a+hop);let sum=0,count=0;for(let i=a;i<b;i++){let x=0;for(let c=0;c<chs.length;c++)x+=chs[c][i]/chs.length;sum+=x*x;count++}rms[f]=Math.sqrt(sum/Math.max(1,count));peak=Math.max(peak,rms[f])}
- const threshold=Math.max(.0005,peak*.095),hits=[];let last=-1;
+ const sorted=Array.from(rms).sort((a,b)=>a-b),noise=sorted[Math.floor(sorted.length*.35)]||0;
+ const threshold=Math.max(.00022,noise*2.8,peak*.055),hits=[];let last=-1;
  for(let i=2;i<len-2;i++){
   const rising=rms[i]>threshold&&rms[i]>rms[i-1]*1.28&&rms[i]>=rms[i+1];
   const time=i*hop/buffer.sampleRate;
@@ -187,16 +187,27 @@ function renderBanks(){
  if(banks.some(b=>b.id===previous))selectedBank=previous;else selectedBank=banks[0]?.id||'bank-1';
  sel.value=selectedBank;host.replaceChildren();
  PAD_NAMES.forEach((name,pad)=>{
-  const k=key(selectedBank,pad),btn=document.createElement('button');btn.className='mini-pad';btn.dataset.bank=selectedBank;btn.dataset.pad=pad;
-  btn.innerHTML='<b>'+name+'</b><small>'+(samples[k]?'SAMPLE READY':'SYNTH BACKUP')+'</small>';
-  btn.onclick=()=>{selectedPad=pad;playPad(selectedBank,pad,false)};
-  host.append(btn);
+  const k=key(selectedBank,pad),cell=document.createElement('div');cell.className='pad-cell';
+  const btn=document.createElement('button');btn.className='mini-pad';btn.dataset.bank=selectedBank;btn.dataset.pad=pad;btn.type='button';
+  const label=document.createElement('b');label.textContent=name;const state=document.createElement('small');state.textContent=samples[k]?'SAMPLE READY':'SYNTH BACKUP';btn.append(label,state);
+  btn.setAttribute('aria-label','Play '+name);btn.onclick=()=>{selectedPad=pad;playPad(selectedBank,pad,false)};
+  const load=document.createElement('button');load.className='load-pad';load.type='button';load.textContent='LOAD SAMPLE';
+  const picker=document.createElement('input');picker.type='file';picker.accept='.wav,.wave,.mp3,.m4a,.ogg,audio/*';picker.hidden=true;
+  load.onclick=()=>picker.click();picker.onchange=()=>{if(picker.files&&picker.files[0])assignPadSample(selectedBank,pad,picker.files[0]);picker.value=''};
+  cell.append(btn,load,picker);host.append(cell);
  });
  const perf=performances[selectedBank];$('sourceName').textContent=perf?perf.name:'No performance loaded in this bank';
  $('analyseBtn').disabled=!perf;
- $('bankStatus').textContent=PAD_NAMES.filter((_,p)=>samples[key(selectedBank,p)]).length+'/8 pads have extracted samples in this bank.';
+ $('bankStatus').textContent=PAD_NAMES.filter((_,p)=>samples[key(selectedBank,p)]).length+'/8 pads have samples in this bank.';
+}
+async function assignPadSample(bankId,pad,file){
+ if(file.size>30*1024*1024){status('Pad samples must be 30 MB or smaller.');return}
+ try{const ext=(file.name.split('.').pop()||'').toLowerCase();if(!file.type.startsWith('audio/')&&!['wav','wave','mp3','m4a','ogg','oga','flac'].includes(ext)){status('Choose a supported audio sample.');return}
+  status('Loading '+PAD_NAMES[pad]+' sample…');const blob=file.slice(0,file.size,file.type||'application/octet-stream');const buffer=await decodeBlob(blob);const k=key(bankId,pad);await storePut('samples',{bankId,pad,blob,name:file.name},k);samples[k]={blob,name:file.name,buffer};renderBanks();status(PAD_NAMES[pad]+' sample loaded into '+bankName(bankId)+'.');
+ }catch(e){status('Sample could not be loaded: '+(e&&e.message?e.message:'unsupported audio format'))}
 }
 async function uploadPerformance(bankId,file){
+ if(file.size>100*1024*1024){status('This recording is over 100 MB. Choose a shorter or smaller audio file.');return}
  const extension=(file.name.split('.').pop()||'').toLowerCase();
  const knownAudio=['wav','wave','mp3','m4a','aac','ogg','oga','flac','opus','webm'];
  const head=await file.slice(0,12).arrayBuffer();
@@ -281,14 +292,17 @@ async function clearBank(bankId){
  await storeDelete('performances',bankId).catch(()=>{});delete performances[bankId];delete candidates[bankId];renderBanks();status('Bank cleared.');
 }
 async function addBank(){
- const id='bank-'+Date.now(),bank={id,name:'New Sample Bank '+(banks.length+1)};
- banks.push(bank);await storePut('banks',bank);selectedBank=id;renderBanks();status('New sample bank created.');
+ const id='bank-'+Date.now(),bank={id,name:'Parai Bank '+(banks.length+1)};
+ try{await storePut('banks',bank);banks.push(bank);selectedBank=id;renderBanks();status('New sample bank created.')}catch(e){status('Could not create bank: local storage is unavailable.')}
 }
+async function renameBank(){const bank=banks.find(x=>x.id===selectedBank);if(!bank)return;const name=prompt('Enter a name for this sample bank:',bank.name);if(name===null)return;const clean=name.trim().slice(0,32);if(!clean){status('Bank name cannot be empty.');return}bank.name=clean;try{await storePut('banks',bank);renderBanks();status('Bank renamed.')}catch(e){status('Could not save the bank name.')}}
 function updateRecordUI(){
  $('eventCount').textContent=events.length+' pad events recorded';
  $('playPattern').disabled=!events.length||recording;
 }
 $('addBank').onclick=addBank;
+const renameButton=$('renameBank');if(renameButton)renameButton.onclick=renameBank;
+const clearButton=$('clearBank');if(clearButton)clearButton.onclick=()=>clearBank(selectedBank);
 $('bankSelect').onchange=e=>{selectedBank=e.target.value;renderBanks()};
 $('uploadInput').onchange=e=>{if(e.target.files[0])uploadPerformance(selectedBank,e.target.files[0]);e.target.value=''};
 $('analyseBtn').onclick=()=>extractForBank(selectedBank);
@@ -296,15 +310,15 @@ $('reverb').oninput=e=>{reverbAmount=+e.target.value/100;$('reverbValue').textCo
 $('delay').oninput=e=>{delayAmount=+e.target.value/100;$('delayValue').textContent=e.target.value+'%'};
 $('volume').oninput=e=>{volume=+e.target.value/100;$('volValue').textContent=e.target.value+'%'};
 $('bpm').oninput=e=>$('bpmValue').textContent=e.target.value;
-document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{mode=b.dataset.mode;document.querySelectorAll('[data-mode]').forEach(x=>x.classList.toggle('active',x===b));status(mode==='samples'?'Samples-only mode.':mode==='synth'?'Synth approximation mode.':'Loaded samples with synth fallback.')});
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{mode=b.dataset.mode;document.querySelectorAll('[data-mode]').forEach(x=>x.classList.toggle('active',x===b));status(mode==='samples'?'Samples-only mode.':mode==='synth'?'Synth approximation mode (not a real Parai recording).':'Samples with synth backup for empty pads.')});
 $('recordPattern').onclick=()=>{if(!recording){events=[];recordStart=performance.now();recording=true;$('recordPattern').textContent='■ STOP';$('recordState').textContent='RECORDING'}else{recording=false;$('recordPattern').textContent='● RECORD';$('recordState').textContent='NOT RECORDING'}updateRecordUI()};
 $('playPattern').onclick=()=>{timers.forEach(clearTimeout);events.forEach(ev=>timers.push(setTimeout(()=>playPad(ev.bankId,ev.pad,true),ev.time)));timers.push(setTimeout(updateRecordUI,(events[events.length-1]?.time||0)+300))};
 $('clearPattern').onclick=()=>{recording=false;events=[];timers.forEach(clearTimeout);$('recordPattern').textContent='● RECORD';$('recordState').textContent='NOT RECORDING';updateRecordUI()};
 function metroTick(){const b=audioCtx?.createOscillator(),g=audioCtx?.createGain();if(!b||!g)return;b.frequency.value=1000;g.gain.setValueAtTime(.12,audioCtx.currentTime);g.gain.exponentialRampToValueAtTime(.001,audioCtx.currentTime+.04);b.connect(g);g.connect(audioCtx.destination);b.start();b.stop(audioCtx.currentTime+.045)}
-function setMetro(){clearInterval(metroTimer);if(metroOn){metroTick();metroTimer=setInterval(metroTick,60000/+ $('bpm').value)}}
+function setMetro(){clearInterval(metroTimer);if(metroOn){if(audioCtx&&audioCtx.state==='suspended')audioCtx.resume().catch(()=>{});metroTick();metroTimer=setInterval(metroTick,60000/Math.max(1,+$('bpm').value))}}
 $('metro').onclick=()=>{metroOn=!metroOn;$('metro').textContent='METRONOME '+(metroOn?'ON':'OFF');setMetro()};
 $('bpm').onchange=()=>{if(metroOn)setMetro()};
-$('onlineAnalysis').onchange=()=>{status('Online advanced analysis is not connected in this build. Local extraction works offline; no audio is uploaded.')};
+const onlineAnalysis=$('onlineAnalysis');if(onlineAnalysis)onlineAnalysis.onchange=()=>{status('Online analysis is not connected. Audio analysis stays on this device; nothing is uploaded.')};
 async function restore(){
  try{
   const d=await db();
@@ -326,6 +340,6 @@ async function restore(){
   renderBanks();status('Offline sample library ready. Select a bank, upload a performance and build its eight pads.');
  }catch(e){status('Local storage could not be opened. Check browser storage permissions.')}
 }
-initAudio().then(ok=>{if(ok)restore()});
+initAudio().then(ok=>{const indicator=$('audioState');if(indicator){indicator.textContent=ok?'● AUDIO READY':'● AUDIO UNAVAILABLE';indicator.classList.toggle('error',!ok)}restore()}).catch(e=>{console.error(e);status('Startup failed. Reload the app and try again.');restore()});
 updateRecordUI();
 })();
