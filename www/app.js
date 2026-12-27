@@ -67,11 +67,15 @@ async function initAudio(){
   audioCtx=new AC({latencyHint:'interactive'});
   synthBuffers=await Promise.all(synthBlobs.map(b=>b.arrayBuffer().then(a=>audioCtx.decodeAudioData(a))));
   const ir=audioCtx.createBuffer(2,audioCtx.sampleRate*1.15,audioCtx.sampleRate);for(let c=0;c<2;c++){const d=ir.getChannelData(c);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/d.length,3.2)}reverbBuffer=ir;
-  if(audioCtx.state==='suspended')await audioCtx.resume();
+  // Do not resume during page load: Android WebView may reject autoplay before a user gesture.
+  // Decoding is allowed while suspended; resume is requested from the user's first interaction.
   return true;
- }catch(e){status('Audio engine could not start. Reopen the app and try again.');return false}
+ }catch(e){console.error('PARAI PAD audio initialisation failed:',e);audioCtx=null;synthBuffers=[];reverbBuffer=null;status('Audio engine startup failed: '+(e&&e.message?e.message:'Web Audio unavailable'));return false}
 }
-function unlock(){if(audioCtx&&audioCtx.state==='suspended')audioCtx.resume().catch(()=>{})}
+function unlock(){
+ if(!audioCtx)return;
+ if(audioCtx.state==='suspended')audioCtx.resume().catch(e=>{console.warn('Audio resume was blocked:',e)});
+}
 document.addEventListener('pointerdown',unlock,{capture:true,passive:true});
 function playBuffer(buffer,gainValue){
  if(!audioCtx||!buffer)return;
@@ -165,7 +169,8 @@ async function saveSample(bankId,pad,blob,name){
 async function playPad(bankId,pad,replay){
  const k=key(bankId,pad),item=samples[k];
  if(!replay&&recording)events.push({bankId,pad,time:performance.now()-recordStart});
- if(!audioCtx||audioCtx.state==='suspended')await audioCtx?.resume();
+ if(!audioCtx){status('Audio engine is unavailable. Reload the app and tap a pad once.');return}
+ if(audioCtx.state==='suspended'){try{await audioCtx.resume()}catch(e){status('Tap the pad again to enable audio on this device.');return}}
  const buffer=mode==='synth'?synthBuffers[pad]:(item?item.buffer:(mode==='samples'?null:synthBuffers[pad]));
  if(buffer&&mode!=='synth'||buffer&&mode==='synth')playBuffer(buffer,volume);
  else if(mode==='samples')status('No sample in '+bankName(bankId)+' / '+PAD_NAMES[pad]+'. Extract or assign one first.');
