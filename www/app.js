@@ -76,14 +76,65 @@ document.addEventListener('pointerdown',unlock,{capture:true,passive:true});
 function playBuffer(buffer,gainValue){
  if(!audioCtx||!buffer)return;
  const src=audioCtx.createBufferSource(),gain=audioCtx.createGain();
- src.buffer=buffer;gain.gain.setValueAtTime(gainValue,audioCtx.currentTime);
+ src.buffer=buffer;src.connect(gain);gain.gain.setValueAtTime(gainValue,audioCtx.currentTime);
  const dry=audioCtx.createGain();dry.gain.value=1;gain.connect(dry);dry.connect(audioCtx.destination);
  if(reverbAmount>0&&reverbBuffer){const conv=audioCtx.createConvolver(),wet=audioCtx.createGain();conv.buffer=reverbBuffer;wet.gain.value=reverbAmount*.55;gain.connect(conv);conv.connect(wet);wet.connect(audioCtx.destination)}
  if(delayAmount>0){const delay=audioCtx.createDelay(1),fb=audioCtx.createGain(),wet=audioCtx.createGain();delay.delayTime.value=.19;fb.gain.value=.22;wet.gain.value=delayAmount*.42;gain.connect(delay);delay.connect(fb);fb.connect(delay);delay.connect(wet);wet.connect(audioCtx.destination)}
  src.start();
  src.onended=()=>{src.disconnect();gain.disconnect()};
 }
-async function decodeBlob(blob){const arr=await blob.arrayBuffer();return audioCtx.decodeAudioData(arr)}
+function readWavText(view,offset){return String.fromCharCode(view.getUint8(offset),view.getUint8(offset+1),view.getUint8(offset+2),view.getUint8(offset+3))}
+function decodePcmWav(arrayBuffer){
+ if(!audioCtx)throw new Error('Audio engine is not ready');
+ const view=new DataView(arrayBuffer);
+ if(view.byteLength<44||readWavText(view,0)!=='RIFF'||readWavText(view,8)!=='WAVE')throw new Error('This is not a standard RIFF WAV file');
+ let fmt=null,data=null,offset=12;
+ while(offset+8<=view.byteLength){
+  const id=readWavText(view,offset),size=view.getUint32(offset+4,true),start=offset+8;
+  const end=Math.min(view.byteLength,start+size);
+  if(id==='fmt ')fmt={start,size};
+  if(id==='data'){data={start,size:end-start};if(fmt)break}
+  if(size===0xffffffff)break;
+  offset=start+size+(size&1);
+ }
+ if(!fmt||!data||fmt.size<16)throw new Error('WAV header is incomplete (missing fmt or data chunk)');
+ let tag=view.getUint16(fmt.start,true);
+ const channels=view.getUint16(fmt.start+2,true),rate=view.getUint32(fmt.start+4,true),blockAlign=view.getUint16(fmt.start+12,true),bits=view.getUint16(fmt.start+14,true);
+ if(tag===0xfffe){
+  if(fmt.size<40)throw new Error('WAV extensible header is incomplete');
+  tag=view.getUint16(fmt.start+24,true);
+ }
+ if(!channels||channels>8||!rate||!blockAlign)throw new Error('WAV channel or sample-rate information is invalid');
+ if(tag!==1&&tag!==3)throw new Error('This WAV uses compressed audio; please convert it to PCM WAV');
+ if(tag===3&&bits!==32&&bits!==64)throw new Error('Unsupported floating-point WAV bit depth');
+ if(tag===1&&![8,16,24,32].includes(bits))throw new Error('Unsupported PCM WAV bit depth: '+bits);
+ const bytesPerSample=bits/8;
+ if(blockAlign<channels*bytesPerSample)throw new Error('WAV block alignment is invalid');
+ const frames=Math.floor(data.size/blockAlign);
+ if(!frames)throw new Error('WAV contains no audio samples');
+ const out=audioCtx.createBuffer(channels,frames,rate);
+ for(let c=0;c<channels;c++){
+  const channel=out.getChannelData(c);
+  for(let i=0;i<frames;i++){
+   const p=data.start+i*blockAlign+c*bytesPerSample;
+   let sample;
+   if(tag===3)sample=bits===32?view.getFloat32(p,true):view.getFloat64(p,true);
+   else if(bits===8)sample=(view.getUint8(p)-128)/128;
+   else if(bits===16)sample=view.getInt16(p,true)/32768;
+   else if(bits===24){let v=view.getUint8(p)|(view.getUint8(p+1)<<8)|(view.getUint8(p+2)<<16);if(v&0x800000)v|=0xff000000;sample=v/8388608}
+   else sample=view.getInt32(p,true)/2147483648;
+   channel[i]=Number.isFinite(sample)?Math.max(-1,Math.min(1,sample)):0;
+  }
+ }
+ return out;
+}
+async function decodeBlob(blob){
+ if(!audioCtx)throw new Error('Audio engine is not ready');
+ const arr=await blob.arrayBuffer();
+ const isWav=arr.byteLength>=12&&readWavText(new DataView(arr),0)==='RIFF'&&readWavText(new DataView(arr),8)==='WAVE';
+ try{return await audioCtx.decodeAudioData(arr.slice(0))}
+ catch(error){if(isWav)return decodePcmWav(arr);throw new Error('The audio decoder could not read this file ('+(error&&error.message?error.message:'unsupported format')+')')}
+}
 function wavFromSegment(buffer,startSec,endSec){
  const rate=buffer.sampleRate,start=Math.max(0,Math.floor(startSec*rate)),end=Math.min(buffer.length,Math.max(start+1,Math.floor(endSec*rate))),n=end-start;
  const out=new ArrayBuffer(44+n*2),v=new DataView(out),put=(p,s)=>{for(let i=0;i<s.length;i++)v.setUint8(p+i,s.charCodeAt(i))};
@@ -141,13 +192,20 @@ function renderBanks(){
  $('bankStatus').textContent=PAD_NAMES.filter((_,p)=>samples[key(selectedBank,p)]).length+'/8 pads have extracted samples in this bank.';
 }
 async function uploadPerformance(bankId,file){
- if(!file.type.startsWith('audio/')){status('Choose an audio file.');return}
+ const extension=(file.name.split('.').pop()||'').toLowerCase();
+ const knownAudio=['wav','wave','mp3','m4a','aac','ogg','oga','flac','opus','webm'];
+ const head=await file.slice(0,12).arrayBuffer();
+ const view=new DataView(head);
+ const isWav=view.byteLength>=12&&readWavText(view,0)==='RIFF'&&readWavText(view,8)==='WAVE';
+ const isAudio=file.type.startsWith('audio/')||knownAudio.includes(extension)||isWav;
+ if(!isAudio){status('This file does not look like supported audio. Choose a WAV, MP3, M4A, OGG or FLAC file.');return}
  try{
-  const blob=file.slice(0,file.size,file.type||'audio/*');
-  await storePut('performances',{id:bankId,blob,name:file.name,size:file.size});
-  performances[bankId]={blob,name:file.name,size:file.size};candidates[bankId]=[];
-  renderBanks();status('Performance saved in '+bankName(bankId)+'. Tap ANALYSE & EXTRACT.');
- }catch(e){status('Could not store this recording. Check available phone storage.')}
+  const mime=file.type||(extension==='wav'||extension==='wave'?'audio/wav':'application/octet-stream');
+  const blob=file.slice(0,file.size,mime);
+  await storePut('performances',{id:bankId,blob,name:file.name,size:file.size,type:mime},key(bankId,'performance'));
+  performances[bankId]={blob,name:file.name,size:file.size,type:mime};candidates[bankId]=[];
+  renderBanks();status('Audio uploaded to '+bankName(bankId)+'. Tap BUILD PADS to analyse it.');
+ }catch(e){status('Upload failed: '+(e&&e.message?e.message:'phone storage error'))}
 }
 function hitFeatures(buffer,startSec,endSec){
  const rate=buffer.sampleRate,step=Math.max(1,Math.floor(rate/11025)),start=Math.max(0,Math.floor(startSec*rate)),end=Math.min(buffer.length,Math.floor(endSec*rate));
@@ -172,7 +230,7 @@ async function extractForBank(bankId){
  const item=performances[bankId];if(!item)return;
  status('Listening through the full performance and comparing individual strikes…');
  try{
-  const buffer=await decodeBlob(item.blob),hits=detectHits(buffer),items=[];
+  const buffer=await decodeBlob(item.blob);item.buffer=buffer;const hits=detectHits(buffer),items=[];
   for(let i=0;i<hits.length;i++){
    const t=hits[i],start=Math.max(0,t-.012),next=hits[i+1]??(t+.65);
    const end=Math.min(buffer.duration,t+.62,Math.max(t+.075,next-.018));
@@ -210,7 +268,7 @@ async function extractForBank(bankId){
   renderBanks();
   status('Auto-built '+count+'/8 pads from '+items.length+' detected strikes. One best distinct match selected for each pad.');
   if(count<8)status('Auto-built '+count+'/8 pads. Not enough distinct clean strikes were found for all eight; remaining pads use synth backup.');
- }catch(e){status('Could not analyse this audio. Try a WAV or MP3 recording.')}
+ }catch(e){console.error('PARAI PAD audio analysis failed:',e);status('Analysis failed: '+(e&&e.message?e.message:'audio could not be decoded'))}
 }
 async function clearBank(bankId){
  if(!confirm('Delete this bank’s uploaded performance and its eight samples?'))return;
