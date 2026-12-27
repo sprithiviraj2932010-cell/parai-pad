@@ -1,45 +1,12 @@
 <!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<meta name="theme-color" content="#11100e">
-<title>PARAI PAD 2.0</title>
-<link rel="stylesheet" href="styles.css">
-</head>
-<body>
-<main class="app">
-<header><div class="mark">ப</div><div><h1>PARAI <em>PAD</em> 2.0</h1><small>தமிழ் தாளம் · Tamil rhythm</small></div><span class="ready">● OFFLINE READY</span></header>
-<section class="hero"><div><small class="eyebrow">MULTI-BANK PERCUSSION STUDIO</small><h2>Your sound.<br><em>Your rhythm.</em></h2><p>Upload performances, extract strikes and build your own sample library.</p></div><div class="disc">பறை</div></section>
-<section class="panel">
-<div class="heading"><div><small class="eyebrow">TEMPO</small><h3><span id="bpmValue">100</span> <small>BPM</small></h3></div><button id="metro">METRONOME OFF</button></div>
-<input id="bpm" type="range" min="50" max="180" value="100">
-</section>
-<section class="studio">
-<div class="heading"><div><small class="eyebrow">YOUR SAMPLE LIBRARY</small><h3>Independent sample banks</h3></div><button id="addBank" class="gold">＋ ADD BANK</button></div>
-<p class="note">Each bank keeps its own full performance recording and eight extracted pad samples. Tap pads across different banks to mix sounds together.</p>
-<div id="bankList" class="bank-list"></div>
-<p id="bankStatus" class="status-line">Preparing local sample library…</p>
-</section>
-<section class="panel">
-<small class="eyebrow">PLAYBACK MODE</small><h3>Choose your sound</h3>
-<div class="modes"><button class="active" data-mode="mix">SAMPLES + SYNTH</button><button data-mode="samples">SAMPLES ONLY</button><button data-mode="synth">SYNTH ONLY</button></div>
-<p class="note">Synth sounds are approximations. Use recordings of real Parai performances for authentic sound. In Samples + Synth mode, empty pads use the built-in approximation.</p>
-</section>
-<section class="panel">
-<div class="heading"><div><small class="eyebrow">OPTIONAL NETWORK ANALYSIS</small><h3>Advanced analysis</h3></div><label class="toggle"><input id="onlineAnalysis" type="checkbox"><span></span></label></div>
-<p class="note">Local strike detection works offline. Online analysis is an optional future extension; no online provider is connected in this build, and no recording is uploaded to a server.</p>
-</section>
-<section class="panel">
-<div class="heading"><div><small class="eyebrow">PERFORMANCE</small><h3>Master volume</h3></div><b id="volValue">80%</b></div>
-<input id="volume" type="range" min="0" max="100" value="80">
-</section>
-<section class="panel">
-<div class="heading"><div><small class="eyebrow">RHYTHM BUILDER</small><h3>Record a cross-bank pattern</h3></div><small id="recordState">NOT RECORDING</small></div>
-<div class="actions"><button id="recordPattern" class="gold">● RECORD</button><button id="playPattern" disabled>▶ PLAY</button><button id="clearPattern">CLEAR</button></div>
-<p class="note" id="eventCount">0 pad events recorded · Events and timing only, not mixed audio export.</p>
-</section>
-<footer>வாழ்க தமிழ் இசை · Made for Parai rhythm</footer>
-</main>
-<script src="app.js"></script>
-</body></html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><meta name="theme-color" content="#11100e"><title>PARAI PAD 2.1</title><link rel="stylesheet" href="styles.css"></head>
+<body><main class="app">
+<header><div class="mark">ப</div><div><h1>PARAI <em>PAD</em></h1><small>தமிழ் தாளம் · Sample Studio</small></div><span class="ready">● READY</span></header>
+<section class="topbar"><div><small class="eyebrow">SAMPLE BANK</small><select id="bankSelect" aria-label="Choose sample bank"></select></div><button id="addBank" class="gold">＋ BANK</button></section>
+<section class="sourcebar"><div class="sourceinfo"><small class="eyebrow">SOURCE PERFORMANCE</small><b id="sourceName">No performance loaded</b></div><label class="upload">＋ UPLOAD AUDIO<input id="uploadInput" type="file" accept="audio/*" hidden></label><button id="analyseBtn" class="gold" disabled>BUILD PADS</button></section>
+<section class="pads-panel"><div class="sectionhead"><div><small class="eyebrow">AUTO-SELECTED SOUNDS</small><h2>PARAI PADS</h2></div><span class="hint">Tap to play</span></div><div id="padGrid" class="pad-grid"></div><p id="bankStatus" class="status-line">Preparing your sample library…</p></section>
+<section class="panel"><div class="sectionhead"><div><small class="eyebrow">SOUND SHAPING</small><h2>EFFECTS</h2></div></div><div class="effect-row"><label for="reverb">REVERB <b id="reverbValue">0%</b></label><input id="reverb" type="range" min="0" max="100" value="0"></div><div class="effect-row"><label for="delay">ECHO <b id="delayValue">0%</b></label><input id="delay" type="range" min="0" max="100" value="0"></div></section>
+<section class="panel"><div class="sectionhead"><div><small class="eyebrow">TEMPO</small><h2><span id="bpmValue">100</span> BPM</h2></div><button id="metro">METRONOME OFF</button></div><input id="bpm" type="range" min="50" max="180" value="100"></section>
+<section class="panel"><div class="sectionhead"><div><small class="eyebrow">MASTER</small><h2>VOLUME <span id="volValue">80%</span></h2></div></div><input id="volume" type="range" min="0" max="100" value="80"></section>
+<section class="panel"><div class="sectionhead"><div><small class="eyebrow">LIVE PERFORMANCE</small><h2>RECORD PATTERN</h2></div><small id="recordState">READY</small></div><div class="actions"><button id="recordPattern" class="gold">● RECORD</button><button id="playPattern" disabled>▶ PLAY</button><button id="clearPattern">CLEAR</button></div><p class="note" id="eventCount">0 pad events recorded</p></section>
+<footer>வாழ்க தமிழ் இசை · PARAI PAD</footer></main><script src="app.js"></script></body></html>

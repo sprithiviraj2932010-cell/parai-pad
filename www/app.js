@@ -3,7 +3,7 @@
 const PAD_NAMES=['THA','THAM','THAK','THEEM','THAA','THOM','SHARP','DEEP'];
 const TONES=[[175,65,.20,'triangle'],[115,48,.34,'sine'],[250,90,.075,'square'],[310,130,.42,'sine'],[135,55,.25,'triangle'],[78,34,.48,'sine'],[390,120,.06,'square'],[58,25,.55,'sine']];
 const $=id=>document.getElementById(id);
-let audioCtx=null, audioReady=null, volume=.8, mode='mix', banks=[], candidates={}, samples={}, performances={}, events=[], recording=false, recordStart=0, timers=[], metroTimer=null, metroOn=false, selectedBank='bank-1', selectedPad=0;
+let audioCtx=null, audioReady=null, volume=.8, mode='mix', reverbAmount=0, delayAmount=0, banks=[], candidates={}, samples={}, performances={}, events=[], recording=false, recordStart=0, timers=[], metroTimer=null, metroOn=false, selectedBank='bank-1', selectedPad=0, reverbBuffer=null;
 const key=(bankId,pad)=>bankId+':'+pad;
 function status(msg){$('bankStatus').textContent=msg}
 function db(){
@@ -66,6 +66,7 @@ async function initAudio(){
  try{
   audioCtx=new AC({latencyHint:'interactive'});
   synthBuffers=await Promise.all(synthBlobs.map(b=>b.arrayBuffer().then(a=>audioCtx.decodeAudioData(a))));
+  const ir=audioCtx.createBuffer(2,audioCtx.sampleRate*1.15,audioCtx.sampleRate);for(let c=0;c<2;c++){const d=ir.getChannelData(c);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/d.length,3.2)}reverbBuffer=ir;
   if(audioCtx.state==='suspended')await audioCtx.resume();
   return true;
  }catch(e){status('Audio engine could not start. Reopen the app and try again.');return false}
@@ -76,7 +77,10 @@ function playBuffer(buffer,gainValue){
  if(!audioCtx||!buffer)return;
  const src=audioCtx.createBufferSource(),gain=audioCtx.createGain();
  src.buffer=buffer;gain.gain.setValueAtTime(gainValue,audioCtx.currentTime);
- src.connect(gain);gain.connect(audioCtx.destination);src.start();
+ const dry=audioCtx.createGain();dry.gain.value=1;gain.connect(dry);dry.connect(audioCtx.destination);
+ if(reverbAmount>0&&reverbBuffer){const conv=audioCtx.createConvolver(),wet=audioCtx.createGain();conv.buffer=reverbBuffer;wet.gain.value=reverbAmount*.55;gain.connect(conv);conv.connect(wet);wet.connect(audioCtx.destination)}
+ if(delayAmount>0){const delay=audioCtx.createDelay(1),fb=audioCtx.createGain(),wet=audioCtx.createGain();delay.delayTime.value=.19;fb.gain.value=.22;wet.gain.value=delayAmount*.42;gain.connect(delay);delay.connect(fb);fb.connect(delay);delay.connect(wet);wet.connect(audioCtx.destination)}
+ src.start();
  src.onended=()=>{src.disconnect();gain.disconnect()};
 }
 async function decodeBlob(blob){const arr=await blob.arrayBuffer();return audioCtx.decodeAudioData(arr)}
@@ -121,50 +125,20 @@ async function playPad(bankId,pad,replay){
 function bankName(id){const b=banks.find(x=>x.id===id);return b?b.name:id}
 function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function renderBanks(){
- const host=$('bankList');host.replaceChildren();
- banks.forEach((bank,index)=>{
-  const card=document.createElement('article');card.className='bank-card';
-  const head=document.createElement('div');head.className='bank-head';
-  const title=document.createElement('div');title.innerHTML='<small class="eyebrow">SAMPLE BANK '+String(index+1).padStart(2,'0')+'</small><h3>'+escapeHtml(bank.name)+'</h3>';
-  const rename=document.createElement('button');rename.className='quiet';rename.textContent='RENAME';rename.onclick=async()=>{const n=prompt('Name this sample bank',bank.name);if(n&&n.trim()){bank.name=n.trim().slice(0,40);await storePut('banks',bank);renderBanks()}};
-  head.append(title,rename);card.append(head);
-  const source=document.createElement('div');source.className='source-line';
-  const sourceName=performances[bank.id]?.name||'No performance uploaded';
-  source.innerHTML='<span>'+escapeHtml(sourceName)+'</span>';
-  const upload=document.createElement('label');upload.className='upload small-upload';upload.textContent='UPLOAD PERFORMANCE';
-  const file=document.createElement('input');file.type='file';file.accept='audio/*';file.hidden=true;
-  upload.append(file);file.onchange=()=>{if(file.files[0])uploadPerformance(bank.id,file.files[0])};
-  source.append(upload);card.append(source);
-  const grid=document.createElement('div');grid.className='bank-pads';
-  PAD_NAMES.forEach((name,pad)=>{
-   const k=key(bank.id,pad),btn=document.createElement('button');btn.className='mini-pad';btn.dataset.bank=bank.id;btn.dataset.pad=pad;
-   btn.innerHTML='<b>'+name+'</b><small>'+(samples[k]?'SAMPLE LOADED':'SYNTH / EMPTY')+'</small>';
-   btn.onclick=()=>{selectedBank=bank.id;selectedPad=pad;playPad(bank.id,pad,false)};
-   grid.append(btn);
-  });
-  card.append(grid);
-  const tools=document.createElement('div');tools.className='bank-tools';
-  const detect=document.createElement('button');detect.textContent='ANALYSE & EXTRACT';detect.disabled=!performances[bank.id];detect.onclick=()=>extractForBank(bank.id);
-  const clear=document.createElement('button');clear.textContent='CLEAR BANK';clear.className='quiet';clear.onclick=()=>clearBank(bank.id);
-  tools.append(detect,clear);card.append(tools);
-  const candidateHost=document.createElement('div');candidateHost.className='candidates';candidateHost.id='candidates-'+bank.id;
-  card.append(candidateHost);host.append(card);
-  renderCandidates(bank.id);
+ const sel=$('bankSelect'),host=$('padGrid');if(!sel||!host)return;
+ const previous=selectedBank;sel.replaceChildren();
+ banks.forEach((bank,i)=>{const o=document.createElement('option');o.value=bank.id;o.textContent='BANK '+String(i+1).padStart(2,'0')+' · '+bank.name;sel.append(o)});
+ if(banks.some(b=>b.id===previous))selectedBank=previous;else selectedBank=banks[0]?.id||'bank-1';
+ sel.value=selectedBank;host.replaceChildren();
+ PAD_NAMES.forEach((name,pad)=>{
+  const k=key(selectedBank,pad),btn=document.createElement('button');btn.className='mini-pad';btn.dataset.bank=selectedBank;btn.dataset.pad=pad;
+  btn.innerHTML='<b>'+name+'</b><small>'+(samples[k]?'SAMPLE READY':'SYNTH BACKUP')+'</small>';
+  btn.onclick=()=>{selectedPad=pad;playPad(selectedBank,pad,false)};
+  host.append(btn);
  });
-}
-function renderCandidates(bankId){
- const host=$('candidates-'+bankId);if(!host)return;host.replaceChildren();
- const list=candidates[bankId]||[];
- if(!list.length)return;
- const h=document.createElement('div');h.className='candidate-title';h.textContent='DETECTED HITS — listen and assign';host.append(h);
- list.forEach((item,i)=>{
-  const row=document.createElement('div');row.className='candidate';
-  const label=document.createElement('span');label.textContent='Hit '+(i+1)+' · '+item.time.toFixed(2)+'s';
-  const preview=document.createElement('button');preview.textContent='▶';preview.onclick=()=>playBuffer(item.buffer,volume);
-  const select=document.createElement('select');PAD_NAMES.forEach((n,p)=>{const o=document.createElement('option');o.value=String(p);o.textContent=n;select.append(o)});
-  const assign=document.createElement('button');assign.textContent='ASSIGN';assign.onclick=async()=>{const pad=+select.value;await saveSample(bankId,pad,item.blob,'Extracted hit '+(i+1));status('Hit '+(i+1)+' assigned to '+bankName(bankId)+' / '+PAD_NAMES[pad]);};
-  row.append(label,preview,select,assign);host.append(row);
- });
+ const perf=performances[selectedBank];$('sourceName').textContent=perf?perf.name:'No performance loaded in this bank';
+ $('analyseBtn').disabled=!perf;
+ $('bankStatus').textContent=PAD_NAMES.filter((_,p)=>samples[key(selectedBank,p)]).length+'/8 pads have extracted samples in this bank.';
 }
 async function uploadPerformance(bankId,file){
  if(!file.type.startsWith('audio/')){status('Choose an audio file.');return}
@@ -175,25 +149,67 @@ async function uploadPerformance(bankId,file){
   renderBanks();status('Performance saved in '+bankName(bankId)+'. Tap ANALYSE & EXTRACT.');
  }catch(e){status('Could not store this recording. Check available phone storage.')}
 }
+function hitFeatures(buffer,startSec,endSec){
+ const rate=buffer.sampleRate,step=Math.max(1,Math.floor(rate/11025)),start=Math.max(0,Math.floor(startSec*rate)),end=Math.min(buffer.length,Math.floor(endSec*rate));
+ const vals=[];let peak=0,sum=0,diff=0,low=0,attack=0,late=0,lateN=0,prev=0,lp=0;
+ const alpha=1-Math.exp(-2*Math.PI*260/rate);
+ for(let i=start;i<end;i+=step){
+  let x=0;for(let c=0;c<buffer.numberOfChannels;c++)x+=buffer.getChannelData(c)[i]/buffer.numberOfChannels;
+  const t=(i-start)/rate;peak=Math.max(peak,Math.abs(x));sum+=x*x;
+  const dx=x-prev;diff+=dx*dx;prev=x;lp+=alpha*(x-lp);low+=lp*lp;
+  if(t<.035)attack+=x*x;
+  if(t>.14&&t<.34){late+=x*x;lateN++}
+ }
+ const n=Math.max(1,Math.ceil((end-start)/step)),rms=Math.sqrt(sum/n),a=Math.sqrt(attack/Math.max(1,Math.ceil(.035*rate/step))),l=Math.sqrt(late/Math.max(1,lateN));
+ return {attack:Math.min(1,a/(peak+.00001)),brightness:Math.min(1,Math.sqrt(diff/n)/(rms+.00001)),sustain:Math.min(1.5,l/(a+.00001)),body:Math.min(1,Math.sqrt(low/n)/(rms+.00001)),level:rms};
+}
+function rankFeatures(items){
+ const keys=['attack','brightness','sustain','body'];
+ const sorted={};keys.forEach(k=>sorted[k]=items.map(x=>x.features[k]).sort((a,b)=>a-b));
+ items.forEach(x=>{x.vector=keys.map(k=>{const a=sorted[k],v=x.features[k];let lo=0;while(lo<a.length&&a[lo]<v)lo++;return a.length<2?.5:lo/(a.length-1)})});
+}
 async function extractForBank(bankId){
  const item=performances[bankId];if(!item)return;
- status('Analysing '+item.name+' locally on this device…');
+ status('Listening through the full performance and comparing individual strikes…');
  try{
-  const buffer=await decodeBlob(item.blob),hits=detectHits(buffer);
-  const found=[];
-  hits.slice(0,160).forEach((t,i)=>{
-   const start=Math.max(0,t-.025),next=hits[i+1]||t+.72,end=Math.min(buffer.duration,Math.max(start+.08,Math.min(t+.72,next-.025)));
-   if(end-start<.06)return;
-   const blob=wavFromSegment(buffer,start,end);
-   const clip=audioCtx.createBuffer(1,Math.max(1,Math.floor((end-start)*buffer.sampleRate)),buffer.sampleRate);
-   const mono=clip.getChannelData(0);
-   const a=Math.floor(start*buffer.sampleRate),b=Math.min(buffer.length,a+mono.length);
-   for(let j=0;j<b-a;j++){let v=0;for(let c=0;c<buffer.numberOfChannels;c++)v+=buffer.getChannelData(c)[a+j]/buffer.numberOfChannels;mono[j]=v}
-   found.push({time:t,blob,buffer:clip});
-  });
-  candidates[bankId]=found;renderBanks();
-  status(found.length+' possible strikes found. Listen and assign them manually; detection is approximate.');
-  if(!found.length)status('No clear strikes detected. Try a cleaner recording with less background music.');
+  const buffer=await decodeBlob(item.blob),hits=detectHits(buffer),items=[];
+  for(let i=0;i<hits.length;i++){
+   const t=hits[i],start=Math.max(0,t-.012),next=hits[i+1]??(t+.65);
+   const end=Math.min(buffer.duration,t+.62,Math.max(t+.075,next-.018));
+   if(end-start<.055)continue;
+   const features=hitFeatures(buffer,start,end);
+   if(features.level<.003)continue;
+   items.push({time:t,start,end,features});
+  }
+  if(!items.length){status('No clear individual strikes found. Try a cleaner performance recording.');return}
+  rankFeatures(items);
+  const profiles=[
+   [.58,.48,.43,.52], // THA: open balanced
+   [.42,.25,.72,.78], // THAM: warm, rounded
+   [.94,.82,.12,.25], // THAK: short sharp
+   [.52,.91,.78,.28], // THEEM: bright ringing
+   [.82,.57,.66,.54], // THAA: broad open
+   [.32,.14,.88,.91], // THOM: low and resonant
+   [.91,.98,.20,.12], // SHARP: crisp accent
+   [.22,.08,.96,.98]  // DEEP: deepest resonance
+  ];
+  const pairs=[];
+  items.forEach((x,idx)=>profiles.forEach((p,pad)=>{
+   const weights=[1.15,1.25,1.05,1.2],dist=x.vector.reduce((s,v,j)=>s+weights[j]*Math.pow(v-p[j],2),0);
+   pairs.push({idx,pad,score:dist});
+  }));
+  pairs.sort((a,b)=>a.score-b.score);
+  const chosen=new Map(),used=new Set();
+  for(const pair of pairs){if(chosen.has(pair.pad)||used.has(pair.idx))continue;chosen.set(pair.pad,pair.idx);used.add(pair.idx);if(chosen.size===8)break}
+  let count=0;
+  for(let pad=0;pad<8;pad++){
+   const idx=chosen.get(pad);if(idx===undefined)continue;
+   const x=items[idx],blob=wavFromSegment(buffer,x.start,x.end);
+   await saveSample(bankId,pad,blob,'Auto-selected '+PAD_NAMES[pad]+' · '+x.time.toFixed(2)+'s');count++;
+  }
+  renderBanks();
+  status('Auto-built '+count+'/8 pads from '+items.length+' detected strikes. One best distinct match selected for each pad.');
+  if(count<8)status('Auto-built '+count+'/8 pads. Not enough distinct clean strikes were found for all eight; remaining pads use synth backup.');
  }catch(e){status('Could not analyse this audio. Try a WAV or MP3 recording.')}
 }
 async function clearBank(bankId){
@@ -203,13 +219,18 @@ async function clearBank(bankId){
 }
 async function addBank(){
  const id='bank-'+Date.now(),bank={id,name:'New Sample Bank '+(banks.length+1)};
- banks.push(bank);await storePut('banks',bank);renderBanks();status('New sample bank created.');
+ banks.push(bank);await storePut('banks',bank);selectedBank=id;renderBanks();status('New sample bank created.');
 }
 function updateRecordUI(){
  $('eventCount').textContent=events.length+' pad events recorded';
  $('playPattern').disabled=!events.length||recording;
 }
 $('addBank').onclick=addBank;
+$('bankSelect').onchange=e=>{selectedBank=e.target.value;renderBanks()};
+$('uploadInput').onchange=e=>{if(e.target.files[0])uploadPerformance(selectedBank,e.target.files[0]);e.target.value=''};
+$('analyseBtn').onclick=()=>extractForBank(selectedBank);
+$('reverb').oninput=e=>{reverbAmount=+e.target.value/100;$('reverbValue').textContent=e.target.value+'%'};
+$('delay').oninput=e=>{delayAmount=+e.target.value/100;$('delayValue').textContent=e.target.value+'%'};
 $('volume').oninput=e=>{volume=+e.target.value/100;$('volValue').textContent=e.target.value+'%'};
 $('bpm').oninput=e=>$('bpmValue').textContent=e.target.value;
 document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{mode=b.dataset.mode;document.querySelectorAll('[data-mode]').forEach(x=>x.classList.toggle('active',x===b));status(mode==='samples'?'Samples-only mode.':mode==='synth'?'Synth approximation mode.':'Loaded samples with synth fallback.')});
@@ -239,7 +260,7 @@ async function restore(){
     const item=await storeGet('samples',k);if(item&&item.blob){try{samples[k]={blob:item.blob,name:item.name,buffer:await decodeBlob(item.blob)}}catch(e){}}
    }
   }
-  renderBanks();status('Offline sample library ready. Four starter banks are available.');
+  renderBanks();status('Offline sample library ready. Select a bank, upload a performance and build its eight pads.');
  }catch(e){status('Local storage could not be opened. Check browser storage permissions.')}
 }
 initAudio().then(ok=>{if(ok)restore()});
