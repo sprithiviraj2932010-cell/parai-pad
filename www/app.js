@@ -186,23 +186,31 @@ function renderBanks(){
  banks.forEach((bank,i)=>{const o=document.createElement('option');o.value=bank.id;o.textContent='BANK '+String(i+1).padStart(2,'0')+' · '+bank.name;sel.append(o)});
  if(banks.some(b=>b.id===previous))selectedBank=previous;else selectedBank=banks[0]?.id||'bank-1';
  sel.value=selectedBank;host.replaceChildren();
- // Eight white keys retain the original one-to-one mapping to the eight Parai samples.
- PAD_NAMES.forEach((name,pad)=>{
+ // Two-octave layout: 15 white keys and 10 raised black keys.
+ // The original eight Parai samples repeat across the second octave.
+ for(let white=0;white<15;white++){
+  const pad=white%8,name=PAD_NAMES[pad],octave=white<8?1:2;
   const k=key(selectedBank,pad),cell=document.createElement('div');cell.className='pad-cell';
   const btn=document.createElement('button');btn.className='mini-pad white-key';btn.dataset.bank=selectedBank;btn.dataset.pad=pad;btn.type='button';
-  const label=document.createElement('b');label.textContent=name;const state=document.createElement('small');state.textContent=samples[k]?'SAMPLE READY':'SYNTH BACKUP';btn.append(label,state);
-  btn.setAttribute('aria-label','Play '+name+' Parai sample');btn.onclick=()=>{selectedPad=pad;playPad(selectedBank,pad,false)};
-  const load=document.createElement('button');load.className='load-pad';load.type='button';load.textContent='LOAD SAMPLE';
+  const label=document.createElement('b');label.textContent=name;
+  const state=document.createElement('small');state.textContent=samples[k]?'SAMPLE READY':'SYNTH BACKUP';
+  btn.append(label,state);
+  btn.setAttribute('aria-label','Play octave '+octave+' '+name+' Parai sample');btn.onclick=()=>{selectedPad=pad;playPad(selectedBank,pad,false)};
+  const load=document.createElement('button');load.className='load-pad';load.type='button';load.textContent='LOAD';
+  load.setAttribute('aria-label','Load sample for '+name+' (shared across octaves)');
   const picker=document.createElement('input');picker.type='file';picker.accept='.wav,.wave,.mp3,.m4a,.ogg,audio/*';picker.hidden=true;
   load.onclick=()=>picker.click();picker.onchange=()=>{if(picker.files&&picker.files[0])assignPadSample(selectedBank,pad,picker.files[0]);picker.value=''};
   cell.append(btn,load,picker);host.append(cell);
- });
- // Five raised black keys provide familiar piano geometry. Each is an alternate
- // touch target for its neighbouring existing Parai sample; no sample is added or replaced.
- const blackKeys=[{position:1,pad:0},{position:2,pad:1},{position:4,pad:3},{position:5,pad:4},{position:6,pad:5}];
+ }
+ // Piano black-key grouping repeats in each octave. Black keys trigger the
+ // neighbouring existing Parai sample set; they do not invent new sounds.
+ const blackKeys=[
+  {position:1,pad:1},{position:2,pad:2},{position:4,pad:4},{position:5,pad:5},{position:6,pad:6},
+  {position:9,pad:1},{position:10,pad:2},{position:12,pad:4},{position:13,pad:5},{position:14,pad:6}
+ ];
  blackKeys.forEach(item=>{
   const keyButton=document.createElement('button');keyButton.type='button';keyButton.className='black-key';
-  keyButton.style.left='calc('+item.position+' * 12.5% - 1px)';
+  keyButton.style.left='calc('+item.position+' * 48px)';
   keyButton.dataset.bank=selectedBank;keyButton.dataset.pad=item.pad;keyButton.dataset.accent='true';
   keyButton.setAttribute('aria-label','Alternate piano key for '+PAD_NAMES[item.pad]+'; plays the same Parai sample');
   keyButton.title='Alternate key · '+PAD_NAMES[item.pad];
@@ -211,7 +219,7 @@ function renderBanks(){
  });
  const perf=performances[selectedBank];$('sourceName').textContent=perf?perf.name:'No performance loaded in this bank';
  $('analyseBtn').disabled=!perf;
- $('bankStatus').textContent=PAD_NAMES.filter((_,p)=>samples[key(selectedBank,p)]).length+'/8 keys have samples in this bank.';
+ $('bankStatus').textContent=PAD_NAMES.filter((_,p)=>samples[key(selectedBank,p)]).length+'/8 Parai samples loaded · 25 playable keys across two octaves.';
 }
 async function assignPadSample(bankId,pad,file){
  if(file.size>30*1024*1024){status('Pad samples must be 30 MB or smaller.');return}

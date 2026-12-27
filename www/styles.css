@@ -30,3 +30,22 @@
   .panel{padding:11px 14px;margin-bottom:9px}
   footer{padding:8px}
 }
+
+
+/* Corrected Build 17 keyboard: two octaves, 25 readable touch keys. */
+.keyboard-scroll{width:100%;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:thin;scrollbar-color:#a77a3e #211e19;padding-bottom:5px}
+.pad-grid.piano-keyboard{display:flex;position:relative;align-items:stretch;gap:0;width:720px;min-width:720px;min-height:188px;margin:14px 0 0;padding:0 0 3px;overflow:visible;isolation:isolate}
+.pad-grid.piano-keyboard .pad-cell{position:relative;flex:0 0 48px;width:48px;min-width:48px;gap:5px;padding:0}
+.pad-grid.piano-keyboard .mini-pad{position:relative;z-index:1;width:48px;height:148px;min-height:148px;padding:8px 2px 10px;justify-content:flex-end;gap:7px;border:1px solid #b7a98f;border-bottom:5px solid #9b8b70;border-radius:0 0 7px 7px;background:linear-gradient(180deg,#fffdf5 0%,#f2ead9 72%,#d8cbb2 100%);color:#211a12;box-shadow:inset 0 1px 0 #fff,0 5px 8px #0005;touch-action:manipulation}
+.pad-grid.piano-keyboard .mini-pad b{font-size:10px;line-height:1.1;letter-spacing:0;color:#30251a;overflow-wrap:anywhere}
+.pad-grid.piano-keyboard .mini-pad small{font-size:7px;line-height:1.1;color:#66543d;overflow-wrap:anywhere}
+.pad-grid.piano-keyboard .load-pad{width:48px;min-height:29px;padding:4px 1px;font-size:8px;letter-spacing:0;border-radius:4px;background:#29231b;color:#f0c27d}
+.pad-grid.piano-keyboard .black-key{position:absolute;z-index:4;top:0;width:26px;height:91px;padding:0;border:1px solid #080706;border-bottom:5px solid #050505;border-radius:0 0 5px 5px;background:linear-gradient(100deg,#38332c 0%,#090807 42%,#24201b 100%);box-shadow:2px 4px 7px #0009;transform:translateX(-50%);touch-action:manipulation}
+@media(orientation:landscape) and (max-height:600px){
+ .app{width:100%;max-width:none;padding:8px 16px 14px}
+ .pads-panel{width:100%;padding:12px 14px;margin-bottom:8px}
+ .pad-grid.piano-keyboard{margin-top:10px}
+ .pad-grid.piano-keyboard .mini-pad{height:148px;min-height:148px}
+ .pad-grid.piano-keyboard .black-key{height:91px}
+ .panel{padding:10px 12px;margin-bottom:8px}
+}
