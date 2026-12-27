@@ -3,7 +3,7 @@
 const PAD_NAMES=['THA','THAM','THAK','THEEM','THAA','THOM','SHARP','DEEP'];
 const TONES=[[175,65,.20,'triangle'],[115,48,.34,'sine'],[250,90,.075,'square'],[310,130,.42,'sine'],[135,55,.25,'triangle'],[78,34,.48,'sine'],[390,120,.06,'square'],[58,25,.55,'sine']];
 const $=id=>document.getElementById(id);
-let audioCtx=null, audioReady=null, volume=.8, mode='mix', reverbAmount=0, delayAmount=0, banks=[], candidates={}, samples={}, performances={}, events=[], recording=false, recordStart=0, timers=[], metroTimer=null, metroOn=false, selectedBank='bank-1', selectedPad=0, reverbBuffer=null;
+let audioCtx=null, audioReady=null, volume=.8, mode='mix', reverbAmount=0, delayAmount=0, banks=[], candidates={}, samples={}, performances={}, events=[], recording=false, recordStart=0, timers=[], metroTimer=null, metroOn=false, selectedBank='bank-1', selectedPad=0, reverbBuffer=null, kickBuffers=[], selectedKick=0, activeSource=null, activeNodes=[], lastPadTriggerAt=0;
 const key=(bankId,pad)=>bankId+':'+pad;
 function status(msg){const el=$('bankStatus');if(el)el.textContent=msg}
 function db(){
@@ -59,13 +59,40 @@ function makeWav(freq,end,duration,shape){
  return new Blob([buffer],{type:'audio/wav'});
 }
 const synthBlobs=TONES.map(t=>makeWav(t[0],t[1],t[2],t[3]));
+const KICK_SPECS=[
+ {name:'DEEP SUB',start:102,end:34,duration:.78,decay:3.9,sub:.62,click:.035,drive:1.65},
+ {name:'PUNCH',start:158,end:49,duration:.43,decay:7.5,sub:.25,click:.24,drive:1.9},
+ {name:'CLASSIC',start:132,end:42,duration:.58,decay:5.3,sub:.40,click:.13,drive:1.7},
+ {name:'HARD HIT',start:184,end:57,duration:.34,decay:9.2,sub:.18,click:.32,drive:2.05},
+ {name:'BOOM',start:88,end:29,duration:.92,decay:3.0,sub:.78,click:.025,drive:1.75}
+];
 let synthBuffers=[];
+function createKickBuffer(spec){
+ const rate=audioCtx.sampleRate,length=Math.floor(rate*spec.duration),buffer=audioCtx.createBuffer(1,length,rate),data=buffer.getChannelData(0);
+ let phase=0,peak=0,seed=spec.start*97+spec.end*13;
+ for(let i=0;i<length;i++){
+  const t=i/rate,frequency=spec.end+(spec.start-spec.end)*Math.exp(-t*spec.decay);
+  phase+=2*Math.PI*frequency/rate;
+  seed=(seed*16807)%2147483647;
+  const noise=(seed/2147483647*2-1)*Math.exp(-t*145)*spec.click;
+  const body=Math.sin(phase),sub=Math.sin(phase*.5)*spec.sub;
+  const overtone=Math.sin(phase*2)*.17*Math.exp(-t*8);
+  const envelope=Math.exp(-t/(spec.duration*.43));
+  const attack=1-Math.exp(-t*240);
+  const raw=Math.tanh((body*.68+sub*.48+overtone+noise)*spec.drive)*envelope*attack;
+  data[i]=raw;peak=Math.max(peak,Math.abs(raw));
+ }
+ const normalise=peak>0?.94/peak:1;
+ for(let i=0;i<length;i++)data[i]*=normalise;
+ return buffer;
+}
 async function initAudio(){
  const AC=window.AudioContext||window.webkitAudioContext;
  if(!AC){status('This device does not support Web Audio.');return false}
  try{
   audioCtx=new AC({latencyHint:'interactive'});
   synthBuffers=await Promise.all(synthBlobs.map(b=>b.arrayBuffer().then(a=>audioCtx.decodeAudioData(a))));
+  kickBuffers=KICK_SPECS.map(createKickBuffer);
   const ir=audioCtx.createBuffer(2,audioCtx.sampleRate*1.15,audioCtx.sampleRate);for(let c=0;c<2;c++){const d=ir.getChannelData(c);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/d.length,3.2)}reverbBuffer=ir;
   // Do not resume during page load: Android WebView may reject autoplay before a user gesture.
   // Decoding is allowed while suspended; resume is requested from the user's first interaction.
@@ -79,12 +106,14 @@ function unlock(){
 document.addEventListener('pointerdown',unlock,{capture:true,passive:true});
 function playBuffer(buffer,gainValue){
  if(!audioCtx||!buffer)return;
+ // Monophonic live instrument: a new hit replaces the previous voice.
+ if(activeSource){try{activeSource.stop()}catch(e){};activeNodes.forEach(n=>{try{n.disconnect()}catch(e){}});activeSource=null;activeNodes=[]}
  const src=audioCtx.createBufferSource(),gain=audioCtx.createGain(),nodes=[src,gain];
  src.buffer=buffer;src.connect(gain);gain.gain.setValueAtTime(Math.max(0,Math.min(1,gainValue)),audioCtx.currentTime);
  const dry=audioCtx.createGain();nodes.push(dry);dry.gain.value=1;gain.connect(dry);dry.connect(audioCtx.destination);
  if(reverbAmount>0&&reverbBuffer){const conv=audioCtx.createConvolver(),wet=audioCtx.createGain();nodes.push(conv,wet);conv.buffer=reverbBuffer;wet.gain.value=reverbAmount*.45;gain.connect(conv);conv.connect(wet);wet.connect(audioCtx.destination)}
  if(delayAmount>0){const delay=audioCtx.createDelay(1),fb=audioCtx.createGain(),wet=audioCtx.createGain();nodes.push(delay,fb,wet);delay.delayTime.value=.19;fb.gain.value=.18;wet.gain.value=delayAmount*.35;gain.connect(delay);delay.connect(fb);fb.connect(delay);delay.connect(wet);wet.connect(audioCtx.destination)}
- src.onended=()=>{nodes.forEach(n=>{try{n.disconnect()}catch(e){}})};src.start();
+ activeSource=src;activeNodes=nodes;src.onended=()=>{nodes.forEach(n=>{try{n.disconnect()}catch(e){}});if(activeSource===src){activeSource=null;activeNodes=[]}};src.start();
 }
 function readWavText(view,offset){return String.fromCharCode(view.getUint8(offset),view.getUint8(offset+1),view.getUint8(offset+2),view.getUint8(offset+3))}
 function decodePcmWav(arrayBuffer){
@@ -168,14 +197,26 @@ async function saveSample(bankId,pad,blob,name){
 }
 async function playPad(bankId,pad,replay){
  const k=key(bankId,pad),item=samples[k];
- if(!replay&&recording)events.push({bankId,pad,time:performance.now()-recordStart});
+ if(!replay&&recording)events.push({type:'pad',bankId,pad,time:performance.now()-recordStart});
  if(!audioCtx){status('Audio engine is unavailable. Reload the app and tap a pad once.');return}
  if(audioCtx.state==='suspended'){try{await audioCtx.resume()}catch(e){status('Tap the pad again to enable audio on this device.');return}}
  const buffer=mode==='synth'?synthBuffers[pad]:(item?item.buffer:(mode==='samples'?null:synthBuffers[pad]));
- if(buffer&&mode!=='synth'||buffer&&mode==='synth')playBuffer(buffer,volume);
+ if(buffer)playBuffer(buffer,volume);
  else if(mode==='samples')status('No sample in '+bankName(bankId)+' / '+PAD_NAMES[pad]+'. Extract or assign one first.');
  const btn=document.querySelector('[data-bank="'+bankId+'"][data-pad="'+pad+'"]');
  if(btn){btn.classList.add('active');setTimeout(()=>btn.classList.remove('active'),100)}
+ updateRecordUI();
+}
+function triggerPad(bankId,pad){
+ const now=performance.now();if(now-lastPadTriggerAt<85)return;lastPadTriggerAt=now;
+ selectedPad=pad;playPad(bankId,pad,false);
+}
+function playKick(type=selectedKick,replay=false){
+ if(!audioCtx||!kickBuffers[type]){status('Kick engine is not ready yet.');return}
+ if(audioCtx.state==='suspended')audioCtx.resume().catch(()=>{});
+ if(!replay&&recording)events.push({type:'kick',kickType:type,time:performance.now()-recordStart});
+ playBuffer(kickBuffers[type],volume);
+ const pad=$('kickPad');if(pad){pad.classList.add('active');setTimeout(()=>pad.classList.remove('active'),130)}
  updateRecordUI();
 }
 function bankName(id){const b=banks.find(x=>x.id===id);return b?b.name:id}
@@ -195,7 +236,7 @@ function renderBanks(){
   const label=document.createElement('b');label.textContent=name;
   const state=document.createElement('small');state.textContent=samples[k]?'SAMPLE READY':'SYNTH BACKUP';
   btn.append(label,state);
-  btn.setAttribute('aria-label','Play octave '+octave+' '+name+' Parai sample');btn.onclick=()=>{selectedPad=pad;playPad(selectedBank,pad,false)};
+  btn.setAttribute('aria-label','Play octave '+octave+' '+name+' Parai sample');btn.onpointerdown=e=>{e.preventDefault();e.stopPropagation();triggerPad(selectedBank,pad)};
   const load=document.createElement('button');load.className='load-pad';load.type='button';load.textContent='LOAD';
   load.setAttribute('aria-label','Load sample for '+name+' (shared across octaves)');
   const picker=document.createElement('input');picker.type='file';picker.accept='.wav,.wave,.mp3,.m4a,.ogg,audio/*';picker.hidden=true;
@@ -214,7 +255,7 @@ function renderBanks(){
   keyButton.dataset.bank=selectedBank;keyButton.dataset.pad=item.pad;keyButton.dataset.accent='true';
   keyButton.setAttribute('aria-label','Alternate piano key for '+PAD_NAMES[item.pad]+'; plays the same Parai sample');
   keyButton.title='Alternate key · '+PAD_NAMES[item.pad];
-  keyButton.onclick=()=>{selectedPad=item.pad;playPad(selectedBank,item.pad,false)};
+  keyButton.onpointerdown=e=>{e.preventDefault();e.stopPropagation();triggerPad(selectedBank,item.pad)};
   host.append(keyButton);
  });
  const perf=performances[selectedBank];$('sourceName').textContent=perf?perf.name:'No performance loaded in this bank';
@@ -333,12 +374,21 @@ $('volume').oninput=e=>{volume=+e.target.value/100;$('volValue').textContent=e.t
 $('bpm').oninput=e=>$('bpmValue').textContent=e.target.value;
 document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{mode=b.dataset.mode;document.querySelectorAll('[data-mode]').forEach(x=>x.classList.toggle('active',x===b));status(mode==='samples'?'Samples-only mode.':mode==='synth'?'Synth approximation mode (not a real Parai recording).':'Samples with synth backup for empty pads.')});
 $('recordPattern').onclick=()=>{if(!recording){events=[];recordStart=performance.now();recording=true;$('recordPattern').textContent='■ STOP';$('recordState').textContent='RECORDING'}else{recording=false;$('recordPattern').textContent='● RECORD';$('recordState').textContent='NOT RECORDING'}updateRecordUI()};
-$('playPattern').onclick=()=>{timers.forEach(clearTimeout);events.forEach(ev=>timers.push(setTimeout(()=>playPad(ev.bankId,ev.pad,true),ev.time)));timers.push(setTimeout(updateRecordUI,(events[events.length-1]?.time||0)+300))};
+$('playPattern').onclick=()=>{timers.forEach(clearTimeout);events.forEach(ev=>timers.push(setTimeout(()=>ev.type==='kick'?playKick(ev.kickType,true):playPad(ev.bankId,ev.pad,true),ev.time)));timers.push(setTimeout(updateRecordUI,(events[events.length-1]?.time||0)+300))};
 $('clearPattern').onclick=()=>{recording=false;events=[];timers.forEach(clearTimeout);$('recordPattern').textContent='● RECORD';$('recordState').textContent='NOT RECORDING';updateRecordUI()};
 function metroTick(){const b=audioCtx?.createOscillator(),g=audioCtx?.createGain();if(!b||!g)return;b.frequency.value=1000;g.gain.setValueAtTime(.12,audioCtx.currentTime);g.gain.exponentialRampToValueAtTime(.001,audioCtx.currentTime+.04);b.connect(g);g.connect(audioCtx.destination);b.start();b.stop(audioCtx.currentTime+.045)}
 function setMetro(){clearInterval(metroTimer);if(metroOn){if(audioCtx&&audioCtx.state==='suspended')audioCtx.resume().catch(()=>{});metroTick();metroTimer=setInterval(metroTick,60000/Math.max(1,+$('bpm').value))}}
 $('metro').onclick=()=>{metroOn=!metroOn;$('metro').textContent='METRONOME '+(metroOn?'ON':'OFF');setMetro()};
 $('bpm').onchange=()=>{if(metroOn)setMetro()};
+document.querySelectorAll('[data-kick]').forEach(button=>button.onclick=()=>{
+ selectedKick=Number(button.dataset.kick);
+ document.querySelectorAll('[data-kick]').forEach(x=>x.classList.toggle('active',x===button));
+ $('kickSelected').textContent=KICK_SPECS[selectedKick].name;
+ playKick(selectedKick,false);
+});
+$('kickPad').onpointerdown=e=>{e.preventDefault();e.stopPropagation();playKick(selectedKick,false)};
+$('openKeyboard').onclick=()=>{$('mainScreen').hidden=true;$('keyboardScreen').hidden=false;document.body.classList.add('keyboard-open');window.scrollTo(0,0)};
+$('backToStudio').onclick=()=>{$('keyboardScreen').hidden=true;$('mainScreen').hidden=false;document.body.classList.remove('keyboard-open');window.scrollTo(0,0)};
 const onlineAnalysis=$('onlineAnalysis');if(onlineAnalysis)onlineAnalysis.onchange=()=>{status('Online analysis is not connected. Audio analysis stays on this device; nothing is uploaded.')};
 async function restore(){
  try{
