@@ -13,3 +13,20 @@
 .pad-grid.piano-keyboard .black-key:focus-visible{outline:2px solid #f0bd68;outline-offset:2px}
 @media(min-width:560px){.pad-grid.piano-keyboard{min-height:198px}.pad-grid.piano-keyboard .mini-pad{height:164px;min-height:164px}.pad-grid.piano-keyboard .black-key{height:100px}}
 @media(max-width:370px){.pad-grid.piano-keyboard{min-height:160px}.pad-grid.piano-keyboard .mini-pad{height:130px;min-height:130px}.pad-grid.piano-keyboard .black-key{height:78px}}
+
+
+/* Build 17 — landscape stage: expand the keyboard panel, keep key dimensions unchanged. */
+@media (orientation:landscape) and (max-height:600px){
+  .app{width:100%;max-width:none;padding:8px 16px 18px}
+  header{min-height:38px}
+  .topbar{margin:8px 0;padding:8px 12px}
+  .sourcebar{margin-bottom:8px;padding:8px 12px}
+  .modebar{margin-bottom:8px;padding:9px 12px}
+  .pads-panel{width:100%;min-height:250px;padding:14px 18px;margin-bottom:9px}
+  .pad-grid.piano-keyboard{width:min(100%,720px);min-height:198px;margin:14px auto 0;overflow-x:auto;overflow-y:hidden;justify-content:center}
+  .pad-grid.piano-keyboard .pad-cell{flex:1 0 12.5%;min-width:0}
+  .pad-grid.piano-keyboard .mini-pad{height:164px;min-height:164px}
+  .pad-grid.piano-keyboard .black-key{height:100px}
+  .panel{padding:11px 14px;margin-bottom:9px}
+  footer{padding:8px}
+}

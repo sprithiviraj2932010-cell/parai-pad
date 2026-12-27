@@ -45,6 +45,41 @@ jobs:
       - name: Sync web app
         run: npx cap sync android
 
+      - name: Set Android app orientation to landscape
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          if not manifest.exists():
+              raise SystemExit("Android manifest was not generated")
+
+          android_ns = "{http://schemas.android.com/apk/res/android}"
+          ET.register_namespace("android", "http://schemas.android.com/apk/res/android")
+          tree = ET.parse(manifest)
+          root = tree.getroot()
+          application = root.find("application")
+          if application is None:
+              raise SystemExit("Android manifest has no application element")
+
+          launchers = []
+          for activity in application.findall("activity"):
+              for intent_filter in activity.findall("intent-filter"):
+                  actions = {node.get(android_ns + "name") for node in intent_filter.findall("action")}
+                  categories = {node.get(android_ns + "name") for node in intent_filter.findall("category")}
+                  if "android.intent.action.MAIN" in actions and "android.intent.category.LAUNCHER" in categories:
+                      activity.set(android_ns + "screenOrientation", "landscape")
+                      launchers.append(activity.get(android_ns + "name", "unnamed"))
+
+          if not launchers:
+              raise SystemExit("Could not find the launcher activity; refusing to build with an uncertain orientation")
+
+          ET.indent(tree, space="    ")
+          tree.write(manifest, encoding="utf-8", xml_declaration=True)
+          print("Landscape orientation set for: " + ", ".join(launchers))
+          PY
+
       - name: Build debug APK
         working-directory: android
         run: |
