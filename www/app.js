@@ -150,7 +150,7 @@ function detectHits(buffer){
  for(let c=0;c<buffer.numberOfChannels;c++)chs.push(buffer.getChannelData(c));
  let peak=0;
  for(let f=0;f<len;f++){const a=f*hop,b=Math.min(buffer.length,a+hop);let sum=0,count=0;for(let i=a;i<b;i++){let x=0;for(let c=0;c<chs.length;c++)x+=chs[c][i]/chs.length;sum+=x*x;count++}rms[f]=Math.sqrt(sum/Math.max(1,count));peak=Math.max(peak,rms[f])}
- const threshold=Math.max(.008,peak*.095),hits=[];let last=-1;
+ const threshold=Math.max(.0005,peak*.095),hits=[];let last=-1;
  for(let i=2;i<len-2;i++){
   const rising=rms[i]>threshold&&rms[i]>rms[i-1]*1.28&&rms[i]>=rms[i+1];
   const time=i*hop/buffer.sampleRate;
@@ -236,7 +236,7 @@ async function extractForBank(bankId){
    const end=Math.min(buffer.duration,t+.62,Math.max(t+.075,next-.018));
    if(end-start<.055)continue;
    const features=hitFeatures(buffer,start,end);
-   if(features.level<.003)continue;
+   if(features.level<.00025)continue;
    items.push({time:t,start,end,features});
   }
   if(!items.length){status('No clear individual strikes found. Try a cleaner performance recording.');return}
