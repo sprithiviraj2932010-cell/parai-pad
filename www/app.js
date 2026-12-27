@@ -111,7 +111,7 @@ async function playPad(bankId,pad,replay){
  const k=key(bankId,pad),item=samples[k];
  if(!replay&&recording)events.push({bankId,pad,time:performance.now()-recordStart});
  if(!audioCtx||audioCtx.state==='suspended')await audioCtx?.resume();
- const buffer=item?item.buffer:(mode==='samples'?null:synthBuffers[pad]);
+ const buffer=mode==='synth'?synthBuffers[pad]:(item?item.buffer:(mode==='samples'?null:synthBuffers[pad]));
  if(buffer&&mode!=='synth'||buffer&&mode==='synth')playBuffer(buffer,volume);
  else if(mode==='samples')status('No sample in '+bankName(bankId)+' / '+PAD_NAMES[pad]+'. Extract or assign one first.');
  const btn=document.querySelector('[data-bank="'+bankId+'"][data-pad="'+pad+'"]');
